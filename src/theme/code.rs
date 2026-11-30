@@ -25,7 +25,7 @@ pub(crate) struct Kept {
 
 pub(crate) fn grounds(theme: &Theme, panes: f32) -> Vec<(&'static str, Rgba)> {
     let block = Rgba { a: panes, ..from_bytes(theme.terminal.background) };
-    surfaces_under(theme, &[block])
+    surfaces_under(theme, panes, &[block])
 }
 
 pub(crate) fn inks(theme: &Theme, panes: f32) -> Inks {

@@ -43,26 +43,26 @@ pub(crate) fn layered(ground: Rgba, layers: &[Rgba], desktop: Rgba) -> Rgba {
     Rgba { r: seen(window.r, desktop.r), g: seen(window.g, desktop.g), b: seen(window.b, desktop.b), a: 1. }
 }
 
-fn stacks(theme: &Theme, ground: Rgba) -> [Vec<Rgba>; 5] {
+fn stacks(theme: &Theme, ground: Rgba, panes: f32) -> [Vec<Rgba>; 5] {
     let card = Rgba { a: theme.opacity.cards, ..theme.chrome.surface };
-    let terminal = Rgba { a: theme.opacity.panes, ..from_bytes(theme.terminal.background) };
+    let terminal = Rgba { a: panes, ..from_bytes(theme.terminal.background) };
     let wash = theme.chrome.panel;
-    let panel = if ground.a < 1. { vec![card, wash] } else { vec![wash] };
-    [vec![], vec![card], panel, vec![over_ground(terminal, ground)], vec![card_edges(theme).0]]
+    let washed = if ground.a < 1. { vec![card, wash] } else { vec![wash] };
+    [vec![], vec![card], washed, vec![over_ground(terminal, ground)], vec![card_edges(theme).0]]
 }
 
-pub(crate) fn surfaces(theme: &Theme) -> Vec<(&'static str, Rgba)> {
-    surfaces_under(theme, &[])
+pub(crate) fn surfaces(theme: &Theme, panes: f32) -> Vec<(&'static str, Rgba)> {
+    surfaces_under(theme, panes, &[])
 }
 
-pub(super) fn surfaces_under(theme: &Theme, top: &[Rgba]) -> Vec<(&'static str, Rgba)> {
+pub(super) fn surfaces_under(theme: &Theme, panes: f32, top: &[Rgba]) -> Vec<(&'static str, Rgba)> {
     let solid = opaque(theme.chrome.glass);
     let glass = Rgba { a: theme.opacity.ground, ..solid };
     let (black, white) = (from_bytes([0, 0, 0]), from_bytes([255, 255, 255]));
     let behind = [(solid, black), (glass, black), (glass, white)];
     let measured = behind.into_iter().enumerate().flat_map(|(at, (ground, desktop))| {
         let names = SURFACES.iter().map(move |names| names[at]);
-        names.zip(stacks(theme, ground)).map(move |(name, stack)| {
+        names.zip(stacks(theme, ground, panes)).map(move |(name, stack)| {
             let drawn = [stack.as_slice(), top].concat();
             (name, layered(ground, &drawn, desktop))
         })
@@ -78,8 +78,8 @@ pub(super) fn worst(colour: Rgba, surfaces: &[(&'static str, Rgba)]) -> (&'stati
         .unwrap_or(("the ground", 21.))
 }
 
-pub(crate) fn checks(theme: &Theme) -> Vec<Check> {
-    let surfaces = surfaces(theme);
+pub(crate) fn checks(theme: &Theme, panes: f32) -> Vec<Check> {
+    let surfaces = surfaces(theme, panes);
     let texts = super::tokens::TOKENS.iter().filter_map(|token| Some((token.key, token.contrast?)));
     let mut checks: Vec<Check> = texts
         .filter_map(|(key, needed)| {
@@ -93,8 +93,8 @@ pub(crate) fn checks(theme: &Theme) -> Vec<Check> {
     checks
 }
 
-pub(crate) fn check_of(theme: &Theme, key: &str) -> Option<Check> {
-    checks(theme).into_iter().find(|check| check.key == key)
+pub(crate) fn check_of(theme: &Theme, key: &str, panes: f32) -> Option<Check> {
+    checks(theme, panes).into_iter().find(|check| check.key == key)
 }
 
 pub(crate) fn fix(colour: Rgba, over_what: &[(&'static str, Rgba)], needed: f32) -> (Rgba, bool) {
@@ -124,12 +124,12 @@ pub(crate) fn fix_on_brand(theme: &Theme) -> (Rgba, bool) {
     fix(theme.chrome.on_brand, &[("the brand colour", brand)], ON_BRAND)
 }
 
-pub(crate) fn fix_token(theme: &Theme, key: &str) -> Option<(Rgba, bool)> {
+pub(crate) fn fix_token(theme: &Theme, key: &str, panes: f32) -> Option<(Rgba, bool)> {
     if key == "on_brand" {
         return Some(fix_on_brand(theme));
     }
     let needed = super::tokens::TOKENS.iter().find(|token| token.key == key)?.contrast?;
-    Some(fix(theme.chrome.get(key)?, &surfaces(theme), needed))
+    Some(fix(theme.chrome.get(key)?, &surfaces(theme, panes), needed))
 }
 
 #[cfg(test)]

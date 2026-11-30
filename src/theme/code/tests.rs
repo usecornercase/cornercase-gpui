@@ -54,6 +54,13 @@ fn a_code_blocks_own_layer_covers_the_desktop_behind_much_glass() {
 }
 
 #[test]
+fn a_code_blocks_grounds_take_the_pane_at_the_opacity_they_are_given() {
+    let mut set = fallback();
+    set.opacity.panes = 0.3;
+    assert_eq!(grounds(&fallback(), 0.3), grounds(&set, 0.3));
+}
+
+#[test]
 fn a_colour_that_does_not_is_moved_in_lightness_only() {
     let theme = preset("catppuccin-latte");
     let yellow = from_bytes(theme.terminal.palette(3));

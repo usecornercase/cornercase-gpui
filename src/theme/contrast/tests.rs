@@ -10,9 +10,13 @@ fn dim_on_dark() -> Vec<(&'static str, Rgba)> {
 
 #[test]
 fn on_brand_over_cobalt_passes() {
-    let check = check_of(&fallback(), "on_brand").expect("checked");
+    let check = checked(&fallback(), "on_brand");
     assert!(check.ratio > 4.8 && check.ratio < 4.9, "{}", check.ratio);
     assert!(check.passes());
+}
+
+fn checked(theme: &Theme, key: &str) -> Check {
+    check_of(theme, key, theme.opacity.panes).expect("checked")
 }
 
 fn glassy(id: &str, ground: f32, panes: f32) -> Theme {
@@ -28,9 +32,10 @@ fn every_preset_reads_over_any_desktop() {
     for (id, _) in PRESETS {
         let theme = resolve(id, &Presets).expect(id).theme;
         for desktop in ["over a black desktop", "over a white desktop"] {
-            assert!(surfaces(&theme).iter().any(|(name, _)| name.ends_with(desktop)), "{id}: {desktop}");
+            let measured = surfaces(&theme, theme.opacity.panes);
+            assert!(measured.iter().any(|(name, _)| name.ends_with(desktop)), "{id}: {desktop}");
         }
-        for check in checks(&theme).iter().filter(|check| !check.passes()) {
+        for check in checks(&theme, theme.opacity.panes).iter().filter(|check| !check.passes()) {
             failing.push(format!(
                 "{id}: {} is {:.2} on {}, needs {}",
                 check.key, check.ratio, check.surface, check.needed
@@ -44,7 +49,7 @@ fn every_preset_reads_over_any_desktop() {
 fn every_presets_muted_text_reads_better_than_its_faint() {
     for (id, _) in PRESETS {
         let theme = resolve(id, &Presets).expect(id).theme;
-        for (name, surface) in surfaces(&theme) {
+        for (name, surface) in surfaces(&theme, theme.opacity.panes) {
             let seen = |ink: Rgba| ratio(over(ink, surface), surface);
             let (muted, faint) = (seen(theme.chrome.muted), seen(theme.chrome.faint));
             assert!(muted >= faint, "{id}: muted {muted:.2} under faint {faint:.2} on {name}");
@@ -54,14 +59,14 @@ fn every_presets_muted_text_reads_better_than_its_faint() {
 
 #[test]
 fn much_glass_fails_a_dark_theme_over_a_bright_desktop() {
-    let check = check_of(&glassy("cornercase-dark", 0.55, 0.65), "faint").expect("checked");
+    let check = checked(&glassy("cornercase-dark", 0.55, 0.65), "faint");
     assert!(!check.passes());
     assert!(check.surface.ends_with("over a white desktop"), "{}", check.surface);
 }
 
 #[test]
 fn much_glass_fails_a_light_theme_over_a_dark_desktop() {
-    let check = check_of(&glassy("cornercase-light", 0.82, 0.85), "faint").expect("checked");
+    let check = checked(&glassy("cornercase-light", 0.82, 0.85), "faint");
     assert!(!check.passes());
     assert!(check.surface.ends_with("over a black desktop"), "{}", check.surface);
 }
@@ -70,9 +75,29 @@ fn much_glass_fails_a_light_theme_over_a_dark_desktop() {
 fn text_is_checked_on_the_panes_too() {
     let mut theme = fallback();
     theme.terminal.background = [255, 255, 255];
-    let check = check_of(&theme, "text").expect("checked");
+    let check = checked(&theme, "text");
     assert!(!check.passes());
     assert!(check.surface.starts_with("the panes"), "{}", check.surface);
+}
+
+#[test]
+fn the_panes_are_checked_at_the_opacity_they_are_drawn_at() {
+    let mut theme = glassy("cornercase-dark", 0.92, 0.3);
+    theme.terminal.background = [255, 255, 255];
+    assert!(checked(&theme, "text").passes());
+    let drawn = check_of(&theme, "text", 1.).expect("checked");
+    assert!(!drawn.passes());
+    assert!(drawn.surface.starts_with("the panes"), "{}", drawn.surface);
+}
+
+#[test]
+fn fix_makes_a_text_read_on_the_panes_as_drawn() {
+    let mut theme = glassy("cornercase-light", 0.95, 0.3);
+    theme.terminal.background = [170, 170, 170];
+    assert!(checked(&theme, "muted").passes());
+    let (fixed, passes) = fix_token(&theme, "muted", 1.).expect("a text token");
+    assert!(passes);
+    assert!(ratio(fixed, from_bytes(theme.terminal.background)) >= 3.);
 }
 
 #[test]

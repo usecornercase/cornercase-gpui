@@ -45,6 +45,13 @@ fn the_opacity_is_read_and_kept_readable() {
 }
 
 #[test]
+fn the_panes_are_drawn_at_the_override_when_set_else_at_the_theme_s_opacity() {
+    let theme = fallback();
+    assert!((panes_drawn(&theme, None) - theme.opacity.panes).abs() < f32::EPSILON);
+    assert!((panes_drawn(&theme, Some(0.4)) - 0.4).abs() < f32::EPSILON);
+}
+
+#[test]
 fn a_pane_on_the_window_background_is_left_translucent() {
     let colours = painter_with(None);
     assert_eq!(painter(&colours).pane_fill(), None);

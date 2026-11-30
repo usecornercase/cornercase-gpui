@@ -179,6 +179,10 @@ pub(crate) fn code_inks() -> code::Inks {
     code::kept_inks(&mut KEPT.lock(), current(), panes)
 }
 
+pub(crate) fn panes_drawn(theme: &Theme, overridden: Option<f32>) -> f32 {
+    overridden.unwrap_or(theme.opacity.panes)
+}
+
 pub(crate) fn terminal_opacity() -> f32 {
     current::opacity_override().unwrap_or_else(|| current::read(|t| t.opacity.panes))
 }
