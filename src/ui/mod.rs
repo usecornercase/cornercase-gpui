@@ -169,6 +169,11 @@ pub(crate) fn resting_button(id: impl Into<ElementId>, label: impl Into<SharedSt
     filled(button_base(id).text_color(ink(tone)).cursor_default().child(label.into()), tone).opacity(0.4)
 }
 
+pub(crate) fn idle_button(id: impl Into<ElementId>, label: impl Into<SharedString>) -> Stateful<Div> {
+    let quiet = button_base(id).text_color(colours::muted()).bg(colours::hover()).border_color(colours::edge());
+    quiet.font_weight(FontWeight::MEDIUM).cursor_default().child(label.into())
+}
+
 pub(crate) fn busy(id: impl Into<ElementId>, text: impl Into<SharedString>) -> Div {
     div()
         .flex()

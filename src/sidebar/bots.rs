@@ -1,7 +1,7 @@
 use gpui::{
     AnyElement, ClickEvent, Context, Div, FontWeight, InteractiveElement as _, IntoElement, MouseButton,
-    MouseDownEvent, ParentElement as _, SharedString, Stateful, StatefulInteractiveElement as _, Styled as _, div,
-    prelude::FluentBuilder as _, px,
+    MouseDownEvent, ParentElement as _, Rgba, SharedString, Stateful, StatefulInteractiveElement as _, Styled as _,
+    div, prelude::FluentBuilder as _, px,
 };
 
 use super::machine_rows::DOWN_OPACITY;
@@ -204,8 +204,7 @@ impl Root {
             .filter(|last| last.at > 0)
             .map(|last| list_time(last.at, queue::now()))
             .unwrap_or_default();
-        let colour = if state.unread.is_some() { colours::brand() } else { colours::faint() };
-        div().flex_none().text_size(px(11.)).text_color(colour).child(when).into_any_element()
+        div().flex_none().text_size(px(11.)).text_color(time_ink(state)).child(when).into_any_element()
     }
 
     fn bot_menu_button(key: &BotKey, gid: &SharedString, cx: &mut Context<Self>) -> impl IntoElement + use<> {
@@ -246,13 +245,25 @@ fn name_label(bot: &Bot, state: &RowState) -> Div {
         .child(ui::one_line(bot.name.clone()))
 }
 
-fn preview_line(bot: &Bot, state: &RowState) -> Div {
-    let (text, colour) = match says(bot.last.as_ref(), (!bot.asks.is_empty(), state.busy)) {
+fn quiet_ink(shown: bool) -> Rgba {
+    if shown { colours::soft() } else { colours::muted() }
+}
+
+fn time_ink(state: &RowState) -> Rgba {
+    if state.unread.is_some() { colours::accent() } else { quiet_ink(state.shown) }
+}
+
+fn preview(bot: &Bot, state: &RowState) -> (String, Rgba) {
+    match says(bot.last.as_ref(), (!bot.asks.is_empty(), state.busy)) {
         Says::Asks => (ASKS_FOR_A_SECRET.to_string(), colours::waiting()),
         Says::Thinking => ("Thinking…".to_string(), colours::working()),
-        Says::Line(line) => (line, if state.unread.is_some() { colours::soft() } else { colours::muted() }),
-        Says::Nothing => (row_detail(bot, state.busy, queue::now()), colours::faint()),
-    };
+        Says::Line(line) => (line, if state.unread.is_some() { colours::soft() } else { quiet_ink(state.shown) }),
+        Says::Nothing => (row_detail(bot, state.busy, queue::now()), quiet_ink(state.shown)),
+    }
+}
+
+fn preview_line(bot: &Bot, state: &RowState) -> Div {
+    let (text, colour) = preview(bot, state);
     div().flex_1().min_w_0().text_size(px(12.)).text_color(colour).child(ui::one_line(text))
 }
 
@@ -298,7 +309,7 @@ fn group_heading(heading: &Heading, note: Option<&str>) -> AnyElement {
         )
         .children(
             note.map(|note| {
-                div().text_size(px(11.)).text_color(colours::faint()).child(ui::one_line(note.to_string()))
+                div().text_size(px(11.)).text_color(colours::muted()).child(ui::one_line(note.to_string()))
             }),
         )
         .into_any_element()

@@ -47,9 +47,9 @@ impl Root {
             .pl(px(6.))
             .pr(px(GAP + 4.))
             .text_size(px(11.))
-            .text_color(colours::faint())
+            .text_color(colours::muted())
             .child(self.connection_status(cx))
-            .child(div().flex_1().text_color(colours::muted()).child(ui::one_line(self.active_pane_summary())))
+            .child(div().flex_1().child(ui::one_line(self.active_pane_summary())))
             .when_some(jobs, |d, jobs| {
                 d.child(ui::busy("jobs", jobs).flex_none().max_w(px(360.)).text_size(px(11.))).child(separator())
             })

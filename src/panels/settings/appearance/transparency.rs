@@ -22,7 +22,7 @@ const LINES: [Line; 5] = [
     Line {
         key: "ground",
         label: "Window glass",
-        note: "How much of the window's ground shows over the desktop. Below 55 % the status bar's faint text got lost over a bright desktop.",
+        note: "How much of the window's ground shows over the desktop. The lower it is, the harder text is to read over a bright or a dark desktop.",
     },
     Line {
         key: "panes",

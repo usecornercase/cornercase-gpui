@@ -32,7 +32,7 @@ fn answering(run: u64) -> Div {
 }
 
 fn end(text: &str) -> Div {
-    div().text_size(px(11.5)).text_color(colours::faint()).child(text.to_string())
+    div().text_size(px(11.5)).text_color(colours::muted()).child(text.to_string())
 }
 
 fn other(text: &str) -> Div {

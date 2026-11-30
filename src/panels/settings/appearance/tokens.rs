@@ -12,9 +12,10 @@ use crate::notify::tip;
 use crate::panels::settings::SettingsPanel;
 use crate::theme::colour::{from_bytes, hex};
 use crate::theme::contrast::{self, Check};
+use crate::theme::current::opacity_override;
 use crate::theme::resolve::Theme;
 use crate::theme::tokens::{ANSI_NAMES, Group, TOKENS, Token};
-use crate::theme::{FONT_FAMILY, colours};
+use crate::theme::{FONT_FAMILY, colours, panes_drawn};
 use crate::ui::{self, Icon};
 
 const HALVES_APART: f32 = 12.;
@@ -166,7 +167,7 @@ impl SettingsPanel {
     }
 
     fn contrast_chip(row: &Row<'_>, snap: &Snap, cx: &mut Context<Self>) -> Option<AnyElement> {
-        let check = contrast::check_of(&snap.theme, row.key)?;
+        let check = contrast::check_of(&snap.theme, row.key, panes_drawn(&snap.theme, opacity_override()))?;
         let key = row.key.to_string();
         let text = format!("{:.1} : 1", check.ratio);
         let chip = ui::tinted_chip(text, if check.passes() { colours::done() } else { colours::failed() });
@@ -188,7 +189,8 @@ fn chip_tip(check: &Check) -> String {
 
 fn fix_colour(key: &str, cx: &mut gpui::App) {
     let theme = Appearance::get(cx).read(cx).in_use();
-    let Some((fixed, _)) = contrast::fix_token(&theme, key) else { return };
+    let panes = panes_drawn(&theme, opacity_override());
+    let Some((fixed, _)) = contrast::fix_token(&theme, key, panes) else { return };
     let key = key.to_string();
     Appearance::get(cx).update(cx, |appearance, cx| appearance.set_colour(Part::Chrome, &key, Some(fixed), cx));
 }

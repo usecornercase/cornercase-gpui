@@ -130,7 +130,7 @@ impl Build {
             explicit: BTreeSet::new(),
             terminal: Terminal { foreground: [0; 3], background: [0; 3], cursor: [0; 3], ansi: [[0; 3]; 16] },
             cursor: None,
-            opacity: Opacity { ground: 0.55, panes: 0.65, cards: 0.3, floating: 0.88, veil: 0.62 },
+            opacity: Opacity { ground: 0.92, panes: 0.97, cards: 0.3, floating: 0.88, veil: 0.62 },
             shape: Shape { radius: Radius::Default, glow: true },
             warnings: Vec::new(),
         }

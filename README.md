@@ -105,7 +105,7 @@ These environment variables change its defaults:
 | --- | --- | --- |
 | `CORNERCASE_BIN` | The `cornercase` binary to drive | found on the `PATH`, in the login shell's `PATH` or in the installers' folders |
 | `CORNERCASE_GPUI_FONT_SIZE` | The terminal's font size (Menlo on macOS; on Linux the first monospace font installed of DejaVu Sans Mono, Noto Sans Mono and the like; Cascadia Mono, else Consolas, on Windows) | `13` |
-| `CORNERCASE_GPUI_OPACITY` | The opacity of the terminal's background, over the theme's; `1` makes it opaque | the theme's (`0.65` in cornercase dark) |
+| `CORNERCASE_GPUI_OPACITY` | The opacity of the terminal's background, over the theme's; `1` makes it opaque | the theme's (`0.97` in cornercase dark) |
 | `CORNERCASE_GPUI_CHROME` | The browser the Browser panel runs, headless (on Windows, set it for good with `setx`) | Chrome, Chromium, Edge or Brave; on Windows Edge comes last |
 | `CORNERCASE_GPUI_BROWSER_PROFILE` | Where that browser keeps its profile | `~/Library/Application Support/cornercase-gpui/browser`; on Linux `~/.local/share/cornercase-gpui/browser`, or `~/snap/chromium/common/cornercase-gpui-browser` for a snap; on Windows `%LOCALAPPDATA%\cornercase-gpui\browser` |
 
