@@ -1,6 +1,10 @@
 use std::collections::BTreeMap;
 
-use super::current::{fallback, opacity_from};
+use super::colour::from_bytes;
+use super::contrast::layered;
+use super::current::{Presets, fallback, opacity_from};
+use super::presets::PRESETS;
+use super::resolve::resolve;
 use gpui::rgb;
 
 use super::*;
@@ -61,6 +65,14 @@ fn a_cell_painted_in_the_default_background_stays_translucent() {
     assert_eq!(painter.cell_fill(hsla(RED), true), Some(hsla(RED)));
 }
 
+fn channels(colour: Rgba) -> [f32; 3] {
+    [colour.r, colour.g, colour.b]
+}
+
+fn solid([r, g, b]: [f32; 3]) -> Rgba {
+    Rgba { r, g, b, a: 1. }
+}
+
 fn over(top: Rgba, below: [f32; 3]) -> [f32; 3] {
     let mix = |c: f32, b: f32| c * top.a + b * (1. - top.a);
     [mix(top.r, below[0]), mix(top.g, below[1]), mix(top.b, below[2])]
@@ -71,12 +83,27 @@ fn close(a: [f32; 3], b: [f32; 3]) -> bool {
 }
 
 #[test]
-fn a_pane_over_the_ground_looks_as_it_would_over_the_desktop() {
+fn a_pane_over_the_ground_keeps_its_colour_and_shows_no_more_of_the_desktop() {
     let wanted = Rgba { a: 0.82, ..rgb(0x1a_1b_26) };
-    let ground = mac_ground();
+    let ground = Rgba { a: 0.55, ..mac_ground() };
     let card = over_ground(wanted, ground);
-    for desktop in [[0., 0., 0.], [1., 1., 1.], [0.2, 0.6, 0.9]] {
-        assert!(close(over(card, over(ground, desktop)), over(wanted, desktop)));
+    let seen = |desktop: [f32; 3]| channels(layered(ground, &[card], solid(desktop)));
+    assert!(close(seen([0., 0., 0.]), over(wanted, [0., 0., 0.])));
+    for desktop in [[1., 1., 1.], [0.2, 0.6, 0.9]] {
+        let asked = over(wanted, desktop);
+        assert!(seen(desktop).iter().zip(asked).all(|(seen, asked)| *seen <= asked + 1e-4), "{desktop:?}");
+    }
+}
+
+#[test]
+fn every_presets_pane_looks_the_same_over_any_desktop() {
+    for (id, _) in PRESETS {
+        let theme = resolve(id, &Presets).expect(id).theme;
+        let ground = ground(&theme, Os::Mac, false);
+        let terminal = Rgba { a: theme.opacity.panes, ..from_bytes(theme.terminal.background) };
+        let pane = over_ground(terminal, ground);
+        let over_black = layered(ground, &[pane], solid([0., 0., 0.]));
+        assert_eq!(over_black, layered(ground, &[pane], solid([1., 1., 1.])), "{id}");
     }
 }
 

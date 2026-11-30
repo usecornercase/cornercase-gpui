@@ -564,7 +564,7 @@ impl Notifier {
                 self.app.away.iter().filter(|a| a.ready).map(|a| feed::platform_name(&a.platform)).collect();
             (
                 None,
-                colours::faint(),
+                colours::muted(),
                 format!("Click to have agents message you on {}", ready.join(" and ")),
                 args(&["away"]),
             )
@@ -600,7 +600,7 @@ impl Notifier {
         }
         let why = awake.unavailable.as_ref()?;
         Some(
-            chip("awake", "awake ✗", None, colours::faint())
+            chip("awake", "awake ✗", None, colours::muted())
                 .tooltip(tip(format!("Cannot keep the machine awake: {why}")))
                 .into_any_element(),
         )

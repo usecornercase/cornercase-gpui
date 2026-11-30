@@ -64,3 +64,26 @@ fn the_wait_for_linked_bots_shows_only_in_a_window_on_another_server_with_machin
     let said = linked_bots_wait(Some("devbox"), 1).expect("a line");
     assert!(said.contains("linked from devbox") && said.ends_with(MACHINE_BOTS_ISSUE), "{said}");
 }
+
+fn row_of(shown: bool, unread: Option<usize>) -> RowState {
+    RowState { shown, unread, busy: false, hovered: false }
+}
+
+#[test]
+fn a_rows_dim_words_are_muted() {
+    let (quiet, state) = (bot("prs", &Home::Here), row_of(false, None));
+    assert_eq!(time_ink(&state), colours::muted());
+    assert_eq!(preview(&quiet, &state).1, colours::muted());
+}
+
+#[test]
+fn the_shown_rows_dim_words_are_soft_over_its_tint() {
+    let (quiet, state) = (bot("prs", &Home::Here), row_of(true, None));
+    assert_eq!(time_ink(&state), colours::soft());
+    assert_eq!(preview(&quiet, &state).1, colours::soft());
+}
+
+#[test]
+fn an_unread_rows_time_takes_the_accent_ink() {
+    assert_eq!(time_ink(&row_of(false, Some(2))), colours::accent());
+}

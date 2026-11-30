@@ -2,6 +2,13 @@
 
 Every pull request that changes the app adds a section here for its new version. The section becomes the notes of the GitHub Release and shows up in the window's update dialog, so write it for users.
 
+## 0.1.152
+
+- **Much less see-through, so the whole window reads as one theme.** Over a bright desktop, a bot's chat and the window's frame turned grey, with dim text and **Send** hard to see, while the sidebar stayed dark. cornercase dark and the themes built on it now draw the window's glass at 92 % and the panes at 97 % (55 % and 65 % before), the light themes at 95 % and 97 % (82 % and 85 %). If you want the glass back, set **Window glass** and **Terminal panes** in Settings › Appearance › Transparency.
+- Dim text in a bot's chat (steps, times, the line beside the bot's name), in the list of bots and in the status bar is easier to read, and **+N steps** stands out from the steps under it. Solarized Light and Solarized Dark have clearer dim text.
+- In a bot's chat, the message field, **Send** and **New messages** sit in the same column as the messages, and **Send** is grey, not faded blue, while there is nothing to send.
+- Settings › Appearance now checks each text's contrast with a black and a white desktop behind the glass, on the panes too, so a see-through theme of your own may show red where it showed green.
+
 ## 0.1.151
 
 - **Double-click the title bar on a Mac.** A double click on the empty part of the window's top row (beside the cornercase name, or between the tabs and the split buttons) now does what System Settings › Desktop & Dock › "Double-click a window's title bar to" says: zoom the window (Fill zooms it too), minimise it, or nothing. A double click on a tab still renames it.

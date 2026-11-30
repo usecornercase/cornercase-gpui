@@ -3,8 +3,8 @@ use std::sync::Arc;
 
 use gpui::Rgba;
 
-use super::colour::{from_bytes, over};
-use super::contrast::{fix, surfaces, worst};
+use super::colour::from_bytes;
+use super::contrast::{fix, surfaces_under, worst};
 use super::resolve::Theme;
 
 pub(crate) const TOKEN: f32 = 4.5;
@@ -25,7 +25,7 @@ pub(crate) struct Kept {
 
 pub(crate) fn grounds(theme: &Theme, panes: f32) -> Vec<(&'static str, Rgba)> {
     let block = Rgba { a: panes, ..from_bytes(theme.terminal.background) };
-    surfaces(theme).into_iter().map(|(name, surface)| (name, over(block, surface))).collect()
+    surfaces_under(theme, &[block])
 }
 
 pub(crate) fn inks(theme: &Theme, panes: f32) -> Inks {

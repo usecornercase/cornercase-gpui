@@ -5,6 +5,7 @@ use gpui::{
 };
 
 use super::entries::{self, Control, new_conversation_control, stop_control};
+use super::rows::{centred, column};
 use super::words::{
     NEW_CONVERSATION, ROUTINES, STARTING, STOP, STOPPING, answering, details_tip, menu_tip, new_conversation_message,
     new_conversation_title, routines_tip, turn_label,
@@ -104,7 +105,7 @@ fn name_button(bot: &Bot) -> AnyElement {
 fn facts(bot: &Bot) -> impl IntoElement + use<> {
     let facts = bot.facts();
     let secrets = secrets_words(bot.secrets, bot.secrets_unreadable).map(|(words, unreadable)| {
-        let colour = if unreadable { colours::failed() } else { colours::faint() };
+        let colour = if unreadable { colours::failed() } else { colours::muted() };
         let words = if facts.is_empty() { words } else { format!("· {words}") };
         div().flex_none().text_color(colour).child(words)
     });
@@ -114,7 +115,7 @@ fn facts(bot: &Bot) -> impl IntoElement + use<> {
         .flex()
         .gap(px(4.))
         .text_size(px(11.5))
-        .text_color(colours::faint())
+        .text_color(colours::muted())
         .child(div().min_w_0().child(ui::one_line(facts)))
         .children(secrets)
 }
@@ -209,18 +210,12 @@ pub(super) fn turn_row(
             })
             .into_any_element(),
     };
-    Some(
-        div()
-            .flex_none()
-            .flex()
-            .items_center()
-            .gap(px(8.))
-            .px(px(16.))
-            .py(px(6.))
-            .text_size(px(12.))
-            .text_color(colours::muted())
-            .child(ui::spinner("bot-thinking", 12., colours::working()))
-            .child(div().flex_1().min_w_0().child(ui::one_line(turn_label(turn, now))))
-            .child(div().flex_none().child(stop)),
-    )
+    let row = column()
+        .flex()
+        .items_center()
+        .gap(px(8.))
+        .child(ui::spinner("bot-thinking", 12., colours::working()))
+        .child(div().flex_1().min_w_0().child(ui::one_line(turn_label(turn, now))))
+        .child(div().flex_none().child(stop));
+    Some(centred().flex_none().py(px(6.)).text_size(px(12.)).text_color(colours::muted()).child(row))
 }

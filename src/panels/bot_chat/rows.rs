@@ -23,6 +23,7 @@ use crate::ui::selection::{self, Laid, Lit, Selection};
 use crate::ui::{self, Tone, glass, press};
 
 const RETRY_STOP: &str = "bot-retry";
+const COLUMN: f32 = 820.;
 
 pub(super) type Blocks = Rc<RefCell<HashMap<u64, Rc<Vec<Block>>>>>;
 
@@ -61,11 +62,23 @@ impl Meta {
 }
 
 pub(super) fn earlier_row() -> AnyElement {
-    line(div().text_size(px(11.)).text_color(colours::faint()).text_center().child(EARLIER)).into_any_element()
+    line(div().text_size(px(11.)).text_color(colours::muted()).text_center().child(EARLIER)).into_any_element()
+}
+
+pub(super) fn centred() -> Div {
+    div().w_full().flex().justify_center().px(px(16.))
+}
+
+pub(super) fn column() -> Div {
+    div().w_full().max_w(px(COLUMN))
+}
+
+pub(super) fn in_column(inner: impl IntoElement) -> Div {
+    centred().child(column().child(inner))
 }
 
 pub(super) fn line(inner: Div) -> Div {
-    div().w_full().flex().justify_center().px(px(16.)).py(px(5.)).child(div().w_full().max_w(px(820.)).child(inner))
+    in_column(inner).py(px(5.))
 }
 
 pub(super) fn entry_row(entry: &Entry, meta: &Meta) -> AnyElement {
@@ -96,7 +109,7 @@ fn you((id, text): (u64, &str), at: i64, (held, dropped): (bool, bool), meta: &M
         .bg(glass::tint(colours::brand(), 0.22))
         .text_color(colours::text())
         .child(meta.picked(Spot { entry: id, part: 0 }, text));
-    let stamp = div().text_size(px(10.5)).text_color(colours::faint()).child(stamp);
+    let stamp = div().text_size(px(10.5)).text_color(colours::muted()).child(stamp);
     let bubble = if dropped { bubble.opacity(0.5) } else { bubble };
     line(div().flex().flex_col().items_end().gap(px(3.)).child(bubble).child(stamp))
 }
@@ -112,7 +125,7 @@ pub(super) fn answer((entry, id): (u64, u64), text: &str, at: i64, meta: &Meta) 
         .items_center()
         .gap(px(4.))
         .text_size(px(11.))
-        .text_color(colours::faint())
+        .text_color(colours::muted())
         .child(div().font_weight(FontWeight::SEMIBOLD).child(format!("{} · {}", meta.name, time_label(at, meta.now))))
         .child(ui::copy_button(("bot-answer", id), Clip::of(text.to_string(), "the answer")));
     let picks = |at: usize, shown: &str| {
@@ -131,11 +144,11 @@ pub(super) fn steps(first: u64, texts: &[String], kept: usize, meta: &Meta) -> D
         div()
             .id(("bot-steps", first))
             .cursor_pointer()
-            .text_color(colours::muted())
+            .text_color(colours::soft())
             .rounded(px(radius::chip()))
             .px(px(4.))
             .ml(px(-4.))
-            .hover(|s| s.bg(colours::hover()).text_color(colours::soft()))
+            .hover(|s| s.bg(colours::hover()).text_color(colours::text()))
             .child(folded_label(hidden))
             .on_click(move |_: &ClickEvent, _, cx| {
                 let _ = chat.update(cx, |chat, cx| chat.open_steps(first, cx));
@@ -146,7 +159,7 @@ pub(super) fn steps(first: u64, texts: &[String], kept: usize, meta: &Meta) -> D
         .flex()
         .flex_col()
         .text_size(px(11.5))
-        .text_color(colours::faint())
+        .text_color(colours::muted())
         .font_family(FONT_FAMILY)
         .children(more)
         .children(rows)
@@ -193,7 +206,7 @@ fn notice(id: u64, text: &str, meta: &Meta) -> Div {
 fn give_part(ask: u64, meta: &Meta) -> Option<AnyElement> {
     match &meta.giving {
         Give::Offered => Some(give_button(ask, meta).into_any_element()),
-        Give::Here(words) => Some(div().text_color(colours::faint()).child(words.clone()).into_any_element()),
+        Give::Here(words) => Some(div().child(words.clone()).into_any_element()),
         Give::No => None,
     }
 }
@@ -215,19 +228,18 @@ fn plain(text: &str) -> Div {
 }
 
 pub(super) fn chip(chat: WeakEntity<BotChat>) -> impl IntoElement {
-    div().absolute().bottom(px(10.)).right(px(18.)).child(
-        div()
-            .id("bot-new-messages")
-            .px(px(10.))
-            .py(px(4.))
-            .rounded_full()
-            .cursor_pointer()
-            .bg(colours::brand())
-            .text_color(colours::on_brand())
-            .text_size(px(11.5))
-            .child(super::words::NEW_MESSAGES)
-            .on_click(move |_: &ClickEvent, _, cx| {
-                let _ = chat.update(cx, BotChat::scroll_to_end);
-            }),
-    )
+    let button = div()
+        .id("bot-new-messages")
+        .px(px(10.))
+        .py(px(4.))
+        .rounded_full()
+        .cursor_pointer()
+        .bg(colours::brand())
+        .text_color(colours::on_brand())
+        .text_size(px(11.5))
+        .child(super::words::NEW_MESSAGES)
+        .on_click(move |_: &ClickEvent, _, cx| {
+            let _ = chat.update(cx, BotChat::scroll_to_end);
+        });
+    centred().absolute().left_0().bottom(px(10.)).child(column().flex().justify_end().child(button))
 }

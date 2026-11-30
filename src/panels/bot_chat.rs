@@ -15,7 +15,7 @@ use self::entries::{Entry, EntryKey, Retry};
 pub(crate) use self::global::{copy_selection, field_focus, scroll, view};
 pub(crate) use self::lobby::lobby;
 use self::picking::Spot;
-use self::rows::{Blocks, Meta, chip, earlier_row, entry_row};
+use self::rows::{Blocks, Meta, chip, earlier_row, entry_row, in_column};
 use self::runs::offers_again;
 pub(crate) use self::words::{EXAMPLES, answering, list_time, row_detail, time_label};
 use self::words::{empty_lines, examples_shown, read_failed};
@@ -454,9 +454,13 @@ impl BotChat {
 
     fn body(&mut self, bot: &Bot, chat: &Chat, cx: &mut Context<Self>) -> AnyElement {
         match &chat.read {
-            Read::Failed(why) if chat.lines.is_empty() => ui::note(read_failed(&bot.name, why)).into_any_element(),
+            Read::Failed(why) if chat.lines.is_empty() => {
+                in_column(ui::note(read_failed(&bot.name, why)).px(px(0.))).into_any_element()
+            }
             Read::Failed(why) => self.failed_above_lines(bot, why, cx),
-            Read::Asking if chat.lines.is_empty() => ui::loading("Reading the chat…").into_any_element(),
+            Read::Asking if chat.lines.is_empty() => {
+                in_column(ui::loading("Reading the chat…").px(px(0.))).into_any_element()
+            }
             _ if chat.lines.is_empty() && !bot.thinking() => self.empty_page(bot, cx).into_any_element(),
             _ => self.lines(bot, cx),
         }
@@ -468,13 +472,7 @@ impl BotChat {
             .min_h_0()
             .flex()
             .flex_col()
-            .child(
-                div()
-                    .flex_none()
-                    .px(px(16.))
-                    .py(px(4.))
-                    .child(ui::error_line(read_failed(&bot.name, why)).text_size(px(11.5))),
-            )
+            .child(in_column(ui::error_line(read_failed(&bot.name, why)).text_size(px(11.5))).flex_none().py(px(4.)))
             .child(self.lines(bot, cx))
             .into_any_element()
     }

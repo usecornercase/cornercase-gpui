@@ -33,13 +33,24 @@ fn every_presets_inks_read_on_the_code_blocks_ground() {
     assert!(failing.is_empty(), "{failing:#?}");
 }
 
-#[test]
-fn a_colour_that_already_reads_is_the_palettes() {
-    let theme = fallback();
-    let inks = inks(&theme, theme.opacity.panes);
+fn assert_inks_are_the_palettes(theme: &Theme) {
+    let inks = inks(theme, theme.opacity.panes);
     for index in 1..=6u8 {
         assert_eq!(inks.ansi[usize::from(index)], from_bytes(theme.terminal.palette(index)), "{index}");
     }
+}
+
+#[test]
+fn a_colour_that_already_reads_is_the_palettes() {
+    assert_inks_are_the_palettes(&fallback());
+}
+
+#[test]
+fn a_code_blocks_own_layer_covers_the_desktop_behind_much_glass() {
+    let mut theme = fallback();
+    theme.opacity.ground = 0.55;
+    theme.opacity.panes = 0.65;
+    assert_inks_are_the_palettes(&theme);
 }
 
 #[test]

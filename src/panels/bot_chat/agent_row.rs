@@ -43,13 +43,13 @@ fn header(agent: &AgentLine, meta: &Meta) -> Div {
 fn link_or(agent: &AgentLine, meta: &Meta, control: fn(u64, u64, &Meta) -> Stateful<Div>) -> AnyElement {
     match link(agent.pane, &meta.bot.home) {
         Link::Show(pane) => control(agent.id, pane, meta).into_any_element(),
-        Link::Closed => faint(CLOSED.to_string()).into_any_element(),
-        Link::There(machine) => faint(there(&machine)).into_any_element(),
+        Link::Closed => note(CLOSED.to_string()).into_any_element(),
+        Link::There(machine) => note(there(&machine)).into_any_element(),
     }
 }
 
-fn faint(words: String) -> Div {
-    div().flex_none().text_size(px(11.5)).text_color(colours::faint()).child(words)
+fn note(words: String) -> Div {
+    div().flex_none().text_size(px(11.5)).text_color(colours::muted()).child(words)
 }
 
 fn stopped(el: Stateful<Div>, stop: Stop, name: &str, meta: &Meta) -> Stateful<Div> {
@@ -142,7 +142,7 @@ fn excerpt(agent: &AgentLine, meta: &Meta) -> Div {
         .flex_col()
         .font_family(FONT_FAMILY)
         .text_size(px(11.5))
-        .text_color(colours::faint())
+        .text_color(colours::muted())
         .children(rows);
     let after = div().flex().child(link_or(agent, meta, go_button));
     indented(div().flex().flex_col().gap(px(6.)).child(screen).child(after).into_any_element())

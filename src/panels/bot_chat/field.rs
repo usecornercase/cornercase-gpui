@@ -4,6 +4,7 @@ use gpui::{
 };
 
 use super::entries::{Control, send_control};
+use super::rows::{centred, column};
 use super::words::{SEND, SENDING, placeholder};
 use crate::model::bots::{BotKey, Refill, Said, on_return, refill, say_key, sendable};
 use crate::store::Store;
@@ -92,7 +93,7 @@ impl ChatField {
             Control::Running => {
                 width.child(ui::busy_button("bot-send", SENDING, Tone::Primary).w_full().justify_center())
             }
-            Control::Resting => width.child(ui::resting_button("bot-send", SEND, Tone::Primary).w_full().text_center()),
+            Control::Resting => width.child(ui::idle_button("bot-send", SEND).w_full().text_center()),
             Control::Ready => width.child(
                 ui::primary_button("bot-send", SEND)
                     .w_full()
@@ -106,16 +107,7 @@ impl ChatField {
 impl Render for ChatField {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let field = ui::boxed(&self.field, window, cx).flex_1().min_w_0();
-        div()
-            .flex_none()
-            .flex()
-            .items_end()
-            .gap(px(8.))
-            .px(px(16.))
-            .py(px(10.))
-            .border_t_1()
-            .border_color(colours::border())
-            .child(field)
-            .child(self.send_button(cx))
+        let row = column().flex().items_end().gap(px(8.)).child(field).child(self.send_button(cx));
+        centred().flex_none().py(px(10.)).border_t_1().border_color(colours::border()).child(row)
     }
 }

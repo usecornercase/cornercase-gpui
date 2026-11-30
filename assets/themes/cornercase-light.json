@@ -47,6 +47,6 @@
     "failed": "#c8233c",
     "merged": "#6f42c1"
   },
-  "opacity": { "ground": 0.82, "panes": 0.85, "cards": 0.6, "floating": 0.94, "veil": 0.25 },
+  "opacity": { "ground": 0.95, "panes": 0.97, "cards": 0.6, "floating": 0.94, "veil": 0.25 },
   "shape": { "radius": "default", "glow": false }
 }

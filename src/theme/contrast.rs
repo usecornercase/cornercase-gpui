@@ -1,10 +1,17 @@
 use gpui::{Hsla, Rgba};
 
-use super::card_edges;
-use super::colour::{luminance, opaque, over};
+use super::colour::{from_bytes, luminance, mix, opaque, over};
 use super::resolve::Theme;
+use super::{card_edges, over_ground};
 
 const ON_BRAND: f32 = 4.5;
+const SURFACES: [[&str; 3]; 5] = [
+    ["the ground", "the ground over a black desktop", "the ground over a white desktop"],
+    ["cards", "cards over a black desktop", "cards over a white desktop"],
+    ["panels", "panels over a black desktop", "panels over a white desktop"],
+    ["the panes", "the panes over a black desktop", "the panes over a white desktop"],
+    ["menus and dialogs", "menus and dialogs over a black desktop", "menus and dialogs over a white desktop"],
+];
 
 #[derive(Debug, Clone, PartialEq)]
 pub(crate) struct Check {
@@ -25,16 +32,42 @@ pub(crate) fn ratio(a: Rgba, b: Rgba) -> f32 {
     (a.max(b) + 0.05) / (a.min(b) + 0.05)
 }
 
+fn added(drawn: Rgba, layer: Rgba) -> Rgba {
+    Rgba { a: (drawn.a + layer.a).min(1.), ..mix(drawn, layer, layer.a) }
+}
+
+pub(crate) fn layered(ground: Rgba, layers: &[Rgba], desktop: Rgba) -> Rgba {
+    let window = layers.iter().copied().fold(added(Rgba::default(), ground), added);
+    let through = 1. - window.a;
+    let seen = |drawn: f32, behind: f32| drawn + behind * through;
+    Rgba { r: seen(window.r, desktop.r), g: seen(window.g, desktop.g), b: seen(window.b, desktop.b), a: 1. }
+}
+
+fn stacks(theme: &Theme, ground: Rgba) -> [Vec<Rgba>; 5] {
+    let card = Rgba { a: theme.opacity.cards, ..theme.chrome.surface };
+    let terminal = Rgba { a: theme.opacity.panes, ..from_bytes(theme.terminal.background) };
+    let wash = theme.chrome.panel;
+    let panel = if ground.a < 1. { vec![card, wash] } else { vec![wash] };
+    [vec![], vec![card], panel, vec![over_ground(terminal, ground)], vec![card_edges(theme).0]]
+}
+
 pub(crate) fn surfaces(theme: &Theme) -> Vec<(&'static str, Rgba)> {
-    let ground = opaque(theme.chrome.glass);
-    let card = over(Rgba { a: theme.opacity.cards, ..theme.chrome.surface }, ground);
-    let menu = over(card_edges(theme).0, ground);
-    vec![
-        ("the ground", ground),
-        ("cards", card),
-        ("panels", over(theme.chrome.panel, ground)),
-        ("menus and dialogs", menu),
-    ]
+    surfaces_under(theme, &[])
+}
+
+pub(super) fn surfaces_under(theme: &Theme, top: &[Rgba]) -> Vec<(&'static str, Rgba)> {
+    let solid = opaque(theme.chrome.glass);
+    let glass = Rgba { a: theme.opacity.ground, ..solid };
+    let (black, white) = (from_bytes([0, 0, 0]), from_bytes([255, 255, 255]));
+    let behind = [(solid, black), (glass, black), (glass, white)];
+    let measured = behind.into_iter().enumerate().flat_map(|(at, (ground, desktop))| {
+        let names = SURFACES.iter().map(move |names| names[at]);
+        names.zip(stacks(theme, ground)).map(move |(name, stack)| {
+            let drawn = [stack.as_slice(), top].concat();
+            (name, layered(ground, &drawn, desktop))
+        })
+    });
+    measured.collect()
 }
 
 pub(super) fn worst(colour: Rgba, surfaces: &[(&'static str, Rgba)]) -> (&'static str, f32) {
