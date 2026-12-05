@@ -139,8 +139,11 @@ impl MachinesPanel {
 
     fn show(&mut self, list: MachineList, cx: &mut Context<Self>) {
         self.load_error = None;
-        self.here = Some(list.here);
-        Store::get(cx).update(cx, |s, cx| s.take_machines(list.machines, cx));
+        self.here = Some(list.here.clone());
+        Store::get(cx).update(cx, |s, cx| {
+            s.take_here(list.here, cx);
+            s.take_machines(list.machines, cx);
+        });
     }
 
     fn answered(&mut self, out: &str, cx: &mut Context<Self>) {

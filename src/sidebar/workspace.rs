@@ -7,6 +7,8 @@ use gpui::{
 };
 
 use super::look::Look;
+use super::machine_agents::{local_figures, tagged_end};
+use super::machine_rows::tag_of;
 use super::rows::{
     End, Listing, chevron, drop_target, hover_button, hover_listener, name_label, nested, row_actions, row_base,
     trailing,
@@ -14,6 +16,7 @@ use super::rows::{
 use super::{Fold, Target, draggable, forms, tip};
 use crate::app::Root;
 use crate::dialogs;
+use crate::model::machines::HereTag;
 use crate::model::{AgentRow, PaneInfo, PullRequest, Session, Shown, Workspace};
 use crate::theme::colours;
 use crate::ui;
@@ -233,7 +236,7 @@ impl Root {
         if listing.tabs {
             return self.render_tab_rows(ws, listing.shown, cx);
         }
-        let place = AgentPlace { scope: "agent", place: None, closable: false };
+        let place = AgentPlace { scope: "agent", place: None, closable: false, tag: None };
         rows.iter().map(|agent| self.render_agent(agent, listing.shown, &place, cx)).collect()
     }
 
@@ -318,19 +321,39 @@ impl Root {
     fn agent_end(&self, row: &AgentRow<'_>, place: &AgentPlace, gid: SharedString, cx: &mut Context<Self>) -> Div {
         let id = row.pane.id;
         let folded = row.pane.collapsed && row.children > 0;
-        let end = End { gap: 4., buttons: if place.closable { 2 } else { 1 }, figures: folded };
+        let card = if place.tag.is_some() { self.main_card_width() } else { 0. };
+        let (count, tag_fits) =
+            local_figures(place.tag.as_ref(), card, row.depth, if folded { row.children } else { 0 });
+        let end = End { gap: 4., buttons: if place.closable { 2 } else { 1 }, figures: count || tag_fits };
         let hovered = self.row_hovered(&gid);
-        trailing(end, hovered)
-            .when(folded, |d| d.child(ui::dim(format!("+{}", row.children))))
+        let frame = match place.tag.as_ref() {
+            Some(tag) => {
+                tagged_end(end, hovered, card, row.depth).child(tagged_figures(tag, count, tag_fits, row.children))
+            }
+            None => trailing(end, hovered).when(count, |d| d.child(ui::dim(format!("+{}", row.children)))),
+        };
+        frame
             .when(hovered && place.closable, |d| d.child(agent_close_button(id, place.scope, gid.clone(), cx)))
             .when(hovered, |d| d.child(agent_menu_button(id, place.scope, gid, cx)))
     }
+}
+
+fn tagged_figures(tag: &HereTag, count: bool, tag_fits: bool, hidden: usize) -> Div {
+    div()
+        .flex()
+        .items_center()
+        .gap(px(4.))
+        .min_w_0()
+        .overflow_hidden()
+        .when(count, |d| d.child(ui::dim(format!("+{hidden}")).flex_none()))
+        .when(tag_fits, |d| d.child(tag_of(tag.icon, tag.name.clone())))
 }
 
 pub(super) struct AgentPlace {
     pub scope: &'static str,
     pub place: Option<String>,
     pub closable: bool,
+    pub tag: Option<HereTag>,
 }
 
 fn agent_close_button(id: u64, scope: &str, group: SharedString, cx: &mut Context<Root>) -> Stateful<Div> {

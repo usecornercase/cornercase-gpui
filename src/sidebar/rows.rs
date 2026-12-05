@@ -69,7 +69,7 @@ fn button_margin(slot: u8) -> f32 {
     BESIDE + (BUTTON + BUTTON_GAP) * f32::from(slot)
 }
 
-fn room(buttons: u8) -> f32 {
+pub(super) fn room(buttons: u8) -> f32 {
     buttons.checked_sub(1).map_or(0., |last| button_margin(last) + BUTTON)
 }
 

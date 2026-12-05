@@ -1,4 +1,4 @@
-cornercase 0.14.1: the help of every command and subcommand, in the order of `cornercase --help`.
+cornercase 0.14.17: the help of every command and subcommand, in the order of `cornercase --help`.
 Made by tools/cornercase-cli.sh, which runs CORNERCASE_BIN, else cornercase on the PATH.
 
 ================================================================ cornercase status
@@ -37,6 +37,9 @@ A last line like `section projects  collapsed` names each sidebar section that i
 until its next reply and comes back then (`compacted` in the JSON, there only while true).
 The JSON also names the conversation a pane's agent is in (`conversation`, the id `places` gives in
 `cornercase recap --json`), null until the agent has one and always for opencode.
+The JSON's `since` is when a pane's agent took its status (such as 2026-11-28T10:46:03.123Z): it
+moves only when the status does, is left out for a pane with no status, and starts again when the
+server restarts.
 
 With --panes it prints one line per pane instead, for scripts, in the sidebar's order: a header
 line naming the columns, then one row per pane, its columns separated by tabs. The columns are
@@ -50,8 +53,9 @@ held_sends (how many messages `cornercase send` holds until the person in the pa
 typing), draft (true while it has text a person typed and has not sent), account_restart
 (waiting while it waits for its turn to end to restart on another account), pid (its
 shell's process id), memory (the bytes its shell and the programs under it use, while that setting is
-on) and compacted (true while the context is empty because the conversation was just compacted);
-new ones only ever go at the end. Values are as in the
+on), compacted (true while the context is empty because the conversation was just compacted) and
+since (when the agent took its status, as the server saw it, in UTC); new ones only ever go at the
+end. Values are as in the
 JSON (true or false, context as a number, full paths), with - where there is none and a space for a tab or line break in a name.
 With --json, it prints {"panes": [...]}, one object per pane with the columns as keys and null
 where there is no value.
@@ -398,7 +402,7 @@ Options:
           The tab's name [default: the agent's]
 
       --prompt <TEXT>
-          What to ask it
+          What to ask it; with --issue, your own words after the issue's prompt
 
       --prompt-file <FILE>
           Read the prompt from a file, or from standard input with -
@@ -421,6 +425,9 @@ Options:
 
       --placed
           Answer as soon as the tab is open, with the same ids, while the launch goes on: for a program that shows the new tab itself
+
+      --folded
+          Start it collapsed in the agents section: the agents it starts stay hidden under its row until you expand it
 
       --fresh
           Make a missing branch from the up-to-date default branch, as a routine's run does: fetch the remote first (origin, else the first one) and fail with git's reason if that fails [default: settings → worktrees → new branches]
@@ -482,7 +489,9 @@ the Issues dialog's start does: GitHub and GitLab issues in a worktree on the br
 the project's own repository; the prompt comes from settings' prompt template and is always submitted.
 Shortcut, Linear, Jira, Plane and Asana issues aren't tied to a repository: when several places are open the
 command lists them and asks for --project (a new worktree) or --workspace (a new tab). A workspace already
-on the branch gets a new tab. It needs a server that knows the `issues` feature.
+on the branch gets a new tab. It needs a server that knows the `issues` feature. --prompt or --prompt-file
+with --issue add your own words after the issue's prompt, a blank line between them; that needs a server
+that knows the `start-issue-prompt` feature.
 
 A branch that --worktree or --issue makes, when it does not exist yet, starts from the project's HEAD, or,
 with --fresh or settings → worktrees → new branches, from its default branch fetched from the remote first
@@ -518,13 +527,20 @@ so the launch is over. Without a prompt, or with an agent that reports no status
 screen says so (`cornercase read`). To send or wait right after the command, leave --placed out: its
 answer then comes when the launch is over.
 
+With --folded the agent starts collapsed in the agents section, the fold `collapse --pane` sets: the
+agents it starts stay hidden under its row (▸ +n), and `status` says collapsed from its first answer.
+`expand --pane` or going to one of its hidden agents opens it, and a later agent in that pane starts
+expanded. It needs a server that knows the `start-folded` feature.
+
 Examples:
   cornercase start claude --issue '#482'
   cornercase start claude --issue '#482' --fresh
   cornercase start codex --issue ENG-42 --project 3
+  cornercase start claude --issue '#482' --prompt 'Only the API, leave the UI alone'
   cornercase start claude --worktree fix-login --prompt 'Fix the login form, then commit'
   cornercase start codex --prompt-file task.md --wait --timeout 1800
   cornercase start claude --mode plan --model opus --prompt 'Plan the login rework'
+  cornercase start claude --folded --prompt 'Split the work in three and start an agent on each'
   cornercase start claude --issue '#482' --project 2 --machine vps --focus
   cornercase start claude --issue '#482' --project 2 --machine vps --placed --json
 
@@ -575,6 +591,9 @@ Options:
       --force
           Send even when the agent shows a dialog, a panel or its shell mode instead of its input box, or its feedback survey
 
+      --after-paste <ID>
+          The `paste` of a file you pasted there with `paste-file --json`: the text does not wait for that paste as for a person's draft; repeat it for each file
+
       --json
           Print JSON instead of text
 
@@ -596,6 +615,9 @@ send again once it is back, or pass --force. So is a pane whose flow role's agen
 `cornercase flow runs`), where the text would be typed into its shell, even with --force:
 `cornercase agents reopen --workspace ID` starts it again there. While a person is typing in the pane the text waits for them
 and goes right after their prompt (`held_sends` in the JSON); `cornercase held` acts on it from elsewhere.
+A file pasted with `cornercase paste-file` counts as such a draft; --after-paste ID (the `paste` of
+`paste-file --json`, once per file) sends past it. It is still held when a person typed there before
+or after the paste, and every refusal above still applies.
 If they choose send now while they have a draft, the text is pasted after it without its Enter, and the
 command fails saying it is in their input. A Claude Code agent whose turn ended on an API error is
 `failed`, not waiting, and takes the text. From a flow's orchestrator, a send that goes on to a stage
@@ -707,12 +729,17 @@ Print the screen of a pane as text, or its last lines
 Usage: cornercase read [OPTIONS]
 
 Options:
-      --pane <ID>                 The pane; with --last-message, repeat it to read several [default: the one this runs in, else the shown one]
+      --pane <ID>                 The pane; with --last-message or --pending, repeat it to read several [default: the one this runs in, else the shown one]
       --remote <DESTINATION>      Run the command against the cornercase of another machine, through ssh: a host from ~/.ssh/config, or user@host (or set CORNERCASE_REMOTE)
       --remote-command <COMMAND>  How to run cornercase there, as sh reads it, or on a Windows machine its path (~\ for the profile folder) [default: cornercase, also looked for in ~/.local/bin, ~/.cargo/bin and Homebrew's folders]
-      --tab <ID>                  A tab: its agent's pane, else its active one; with --last-message, repeat it
+      --tab <ID>                  A tab: its agent's pane, else its active one; with --last-message or --pending, repeat it
       --lines <N>                 The last N lines, scrollback included (a pane keeps its last 10 MB of output)
       --last-message              The last message of the agent in the pane, from its own record
+      --pending                   What the agent in the pane waits for you to answer, from its own record
+      --messages                  The conversation of the agent in the pane, oldest first, from its own record
+      --last <N>                  With --messages, only the newest N [default: 20; with --after, all of them]
+      --before <ID>               With --messages, the messages before this id
+      --after <ID>                With --messages, the messages after this id
       --view <ID>                 Act in this view (see `cornercase view`): its tab is the default, and --focus moves the view instead of the window
       --json                      Print JSON instead of text
       --boot <BOOT>               Go on only if the server is still this run of it, the `boot` of `status --json`; else nothing is done or printed and the exit status is 4 [default: any run]
@@ -735,6 +762,30 @@ and it exits 3 after reading them all if any failed; with no server it prints no
 One target keeps the output above. Reading the screen takes only one target. With --boot, a server that
 restarted since ends it with 4 before anything is printed, with several targets too.
 
+With --pending it prints what the agent in the pane waits for you to answer, from its own record:
+each question with its numbered options, or the tool and command of a permission. --json gives it as
+data (questions, options with label and description, multi_select, free_text), and null when nothing
+is pending. selected and open are null: only the screen knows the chosen option and the open
+question. Only Claude Code's records say it; another agent or a shell fails with the reason. Repeat
+--pane or --tab as with --last-message; a target with nothing pending is {"pane": N, "source": null}.
+Answer with `cornercase keys`.
+
+With --messages it prints the conversation of the agent in the pane, oldest first, from the same
+records as --last-message: what the user and the agent wrote, without tool calls, their results or
+thinking, each under a header with its id, role (user or assistant) and, when the record has it, the
+time it was written. A prompt typed in the pane and one sent with `cornercase send` are both user
+messages. --last N gives the newest N [default: 20]; --before ID the N just before that id, to page
+back; --after ID every message after it, or the newest N of them with --last. Without --json, a line
+on stderr names the --before that reads the page before. --json gives {"pane", "agent",
+"conversation", "messages": [{"id", "role", "text", "written"}], "more_before"}. An id is the
+message's position among the messages read, from 1. It stays only while the reader keeps the same
+messages before it: a record past the 64 MiB a read walks is numbered from the oldest message
+inside them, so its ids move as it grows, and a Gemini CLI message rewritten in place or an opencode
+message whose text comes after a later one moves them too. The newest message can still grow under
+its id (opencode, GitHub Copilot CLI), so a client that follows reads again from the id before its
+last one. When conversation changes (a /clear, another session), ids start again. It takes one
+target, and fails as --last-message does.
+
 Claude Code's feedback survey (`How is Claude doing this session? (optional)`, then
 `1: Bad  2: Fine  3: Good  0: Dismiss`) may show above its input box: it is Claude Code asking you,
 not the agent's output. `cornercase keys --pane N 0` dismisses it.
@@ -746,6 +797,11 @@ Examples:
   cornercase --remote vps read --pane 9 --last-message --boot 4242-1700000000
   cornercase read --tab 4 --last-message --json
   cornercase read --last-message --pane 12 --pane 15 --json
+  cornercase read --pane 12 --pending --json
+  cornercase read --pending --pane 12 --pane 15 --json
+  cornercase read --messages --pane 12 --last 5 --json
+  cornercase read --messages --pane 12 --before 41
+  cornercase read --messages --pane 12 --after 42 --json
 
 ================================================================ cornercase wait
 Wait until an agent stops working, a program ends, text shows up or the output stops
@@ -843,6 +899,9 @@ Options:
       --force                     Remove it even when git would lose changes
       --unlock                    Unlock a locked worktree first, as the window's unlock and remove does; changes still need --force
       --check                     Only say what removing it would lose, or with --agent what would close, as the window's dialog does; nothing stops
+      --keep                      With --agent, keep what it closes with the workspace's closed agents, so agents reopen brings it back
+      --tabs <IDS>                With --agent, the tabs its --check listed: refuse, and close nothing, if it would now close another
+      --stops <IDS>               With --agent, the panes its --check listed as stops: refuse, and close nothing, if it would now stop another
       --json                      Print the check, or with --agent what was closed, as JSON
       --boot <BOOT>               Go on only if the server is still this run of it, the `boot` of `status --json`; else nothing is done or printed and the exit status is 4 [default: any run]
   -h, --help                      Print help
@@ -858,7 +917,10 @@ the dialog's unlock and remove does; changes still need --force.
 and the tabs of the agents it started in the same workspace, at any depth. For a member of a flow
 run, its whole team closes and the run ends. Agents it started elsewhere keep running. Nothing is
 removed from disk, a worktree and its branch stay (close --workspace ID --remove-worktree removes
-a worktree). With --check it only says what would stop and keep running.
+a worktree). With --check it only says what would stop and keep running. --keep keeps what it
+closes with the workspace's closed agents, as agents close does: agents reopen brings it back and
+agents forget drops it; without it the agent is closed for good. --tabs and --stops take the lists
+of --check --json: if the agent started something since, it is refused and nothing closes.
 --boot BOOT says which run of the server the id is from: `boot` in `status --json`, or in a machine's
 entry there. Ids last one run, so a server that restarted since refuses, nothing closes, and the
 command prints why and exits with 4.
@@ -871,6 +933,8 @@ Examples:
   cornercase close --worktree fix/login --remove-worktree --unlock
   cornercase close --agent --pane 12 --check
   cornercase close --agent --pane 12
+  cornercase close --agent --pane 12 --keep
+  cornercase close --agent --pane 12 --keep --tabs 9,11
   cornercase --remote vps close --workspace 7 --boot 4242-1700000000
 
 ================================================================ cornercase rename
@@ -1022,7 +1086,7 @@ Examples:
   cornercase away --off
 
 ================================================================ cornercase mark
-Mark an agent's pane as pending review, or as reviewed
+Mark an agent's pane as pending review, as reviewed, or as seen
 
 Usage: cornercase mark [OPTIONS]
 
@@ -1033,6 +1097,7 @@ Options:
       --tab <ID>                  A tab: its agent's pane, else its active one
       --view <ID>                 Act in this view (see `cornercase view`): its tab is the default, and --focus moves the view instead of the window
       --reviewed                  Take the mark off: the agent's work has been reviewed
+      --seen                      Only take the done mark (✓) off, as looking at its tab does: a pending review mark stays
       --boot <BOOT>               Go on only if the server is still this run of it, the `boot` of `status --json`; else nothing is done or printed and the exit status is 4 [default: any run]
   -h, --help                      Print help
 
@@ -1041,6 +1106,7 @@ group rows, until it is marked as reviewed or its agent starts working again on 
 answer to its question. Looking at the tab does not take it off, unlike the ✓ of an agent that finished while you looked elsewhere.
 Both marks are saved with the session, so they come back after a restart with the conversation.
 From a flow's orchestrator, marking its own pane prints one `warning: …` on stderr naming every stage not run since the last change.
+--seen takes only the ✓ off and leaves a blue ● as it is, for a program that showed the agent without a view.
 
 --boot BOOT says which run of the server the pane or tab id is from: `boot` in `status --json`, or in
 a machine's entry there. Ids last one run, so a server that restarted since refuses, nothing is
@@ -1050,6 +1116,7 @@ Examples:
   cornercase mark
   cornercase mark --pane 12
   cornercase mark --pane 12 --reviewed
+  cornercase mark --pane 12 --seen
   cornercase --remote vps mark --pane 9 --boot 4242-1700000000
 
 ================================================================ cornercase search
@@ -1499,6 +1566,9 @@ It keeps running and prints one line per event, as it happens:
                                       or none once it left the pane
   pane 7  cargo  exited               the program in the foreground ended and the shell is back
   tab 3  opened in workspace 2        a project, workspace, tab or pane opened, or closed
+  pane 5  claude  last message changed
+                                      the agent wrote a new message, or more of its newest one: read it
+                                      with `cornercase read --last-message --pane 5`
 With --notices, each notice about an agent is told too, as the window's toast and desktop notification
 say it, with the same rules (a second's wait, once per change, never for a tab seen in the window or
 in a view), and with --json its token, agent, status, place, message and panes:
@@ -1526,8 +1596,10 @@ With --json, each line is a JSON object with the event, the ids, the old and new
 
 It ends when the server stops, once every pane given with --pane has closed, or soon after what reads
 its output is gone (a closed pipe or socket, such as an ssh that ended), with status 0. Programs are looked
-at every half second while something follows events, so one that ends sooner may not show. Start it
-before what you want to follow, or read `cornercase status` once it runs, so nothing falls between.
+at every half second while something follows events, so one that ends sooner may not show, and agents'
+records on the same reads, so a pane's message lines come about once a half second at most while it writes,
+one per read. Start it before what you want to follow, or read `cornercase status` once it runs, so nothing
+falls between.
 A reader that falls far behind loses events, and a line says how many.
 With --boot BOOT, a server that restarted since refuses it before the first line (status 4); one that restarts while it runs ends it as above.
 
@@ -1557,6 +1629,7 @@ Commands:
   restore            Bring a deleted built-in flow back, and delete your version of it
   default            Choose the flow the start dialog opens on, as set default does in Settings › Flows
   close-when-merged  Close a run's agents once its pull request merges, as flow run --close-when-merged does, or keep them open with --off
+  account            Move a running flow's team to another account, once it is idle or now, as the Flow panel's account buttons do
   order              Put the flows in your order, as dragging them in Settings › Flows does
   sync               Send your flows, or one of them, to your machines now, and print what each machine got
   help               Print this message or the help of the given subcommand(s)
@@ -1624,6 +1697,8 @@ Options:
       --machine <NAME>            Do it on this machine, as `cornercase machines` names it: ids are then that machine's, as `status --json` lists them under machines, and so are its accounts and trackers. `auto` picks this computer or the linked machine with the project and the most free memory, and takes the ids here; it exits 8 when none has room
       --close-when-merged         Close the team's agents, as agents close does, once the run's pull request has merged and none of them has worked for 3 minutes; the workspace's ▶ or agents reopen brings them back
       --free-builds               With --close-when-merged, also free the build folders of the run's worktrees once its agents close, as worktrees free-builds does without --force; the worktrees and their branches stay
+      --folded                    Start the orchestrator collapsed in the agents section, its team hidden under its row
+      --ignore-memory             With --machine NAME, start the run even when that machine has less free memory than the flow needs
       --fresh                     Make a missing branch from the up-to-date default branch, as a routine's run does: fetch the remote first (origin, else the first one) and fail with git's reason if that fails [default: settings → worktrees → new branches]
       --no-fresh                  Make a missing branch from the project's HEAD, whatever settings → worktrees → new branches says
       --focus                     Also show it in the window, or in the view with --view, which otherwise stay as they are
@@ -1678,14 +1753,21 @@ keeps them, and the toast and the `flow-merged` message say what was freed or wh
 and the run's folder stay, so reopening the agents rebuilds what they need. --free-builds needs --close-when-merged
 and a server that knows the `flow-free-builds` feature.
 
+With --folded the orchestrator starts collapsed in the agents section, as `collapse --pane` folds it, its team
+hidden under its row (▸ +n); its members get no fold. `expand --pane` opens it. It needs a server that knows the
+`start-folded` feature.
+
 With --machine NAME the flow runs on that machine of `cornercase machines`, by its server: the flow,
 its agents and accounts are the machine's, --project and the ids printed are that machine's, as
 `status --json` lists them under machines, and so is the run's folder. --focus shows the run in this
 window once the machine lists it, and takes no --view there. It needs a server that knows the
-`machine-start` feature. With --machine, --boot BOOT is the `boot` of that machine's entry in
-`status --json`, the one --project was read in: when that machine's server restarted since, nothing is
-sent there and the exit status is 4, and so it is when it restarted after its last report. It needs
-the `machine-boot` feature.
+`machine-start` feature. The run is refused, with exit status 8, when that machine has less room than
+the flow's `memory` (else `default_memory`), counting what its unfinished runs reserved, whether they
+started a minute ago or an hour ago; --ignore-memory starts it anyway, and a machine that does not report
+its memory is not checked (a warning says so). The check needs a server that knows the `machine-room`
+feature. With --machine, --boot BOOT is the `boot` of that machine's entry in `status --json`, the one
+--project was read in: when that machine's server restarted since, nothing is sent there and the exit
+status is 4, and so it is when it restarted after its last report. It needs the `machine-boot` feature.
 
 Examples:
   cornercase flow run Quick --prompt 'Fix the login form'
@@ -1694,6 +1776,7 @@ Examples:
   cornercase flow run Quick --issue '#482' --project 2 --machine vps
   cornercase flow run 'Full issue' --issue '#482' --close-when-merged
   cornercase flow run 'Full issue' --issue '#482' --close-when-merged --free-builds
+  cornercase flow run 'Full issue' --issue '#482' --folded
 
 ================================================================ cornercase flow export
 Print a flow as text to share it: a file to send to a teammate, or to commit
@@ -2094,6 +2177,42 @@ Examples:
   cornercase flow close-when-merged --worktree fix-login --free-builds
   cornercase flow close-when-merged --worktree fix-login --off
 
+================================================================ cornercase flow account
+Move a running flow's team to another account, once it is idle or now, as the Flow panel's account buttons do
+
+Usage: cornercase flow account [OPTIONS] --account <AGENT=ACCOUNT>
+
+Options:
+      --remote <DESTINATION>      Run the command against the cornercase of another machine, through ssh: a host from ~/.ssh/config, or user@host (or set CORNERCASE_REMOTE)
+      --run <N>                   The run, as `cornercase flow runs --json` numbers it
+      --remote-command <COMMAND>  How to run cornercase there, as sh reads it, or on a Windows machine its path (~\ for the profile folder) [default: cornercase, also looked for in ~/.local/bin, ~/.cargo/bin and Homebrew's folders]
+      --workspace <ID>            The workspace [default: the one this runs in, else the shown one]
+      --worktree <BRANCH>         The workspace on this branch, looked up in the project this runs in, else the shown one
+      --account <AGENT=ACCOUNT>   The account the team's agents of that kind move to, such as claude=personal, or claude= for its system login; repeat it for each agent
+      --now                       Restart the team now, cutting the turns in progress, instead of once it is idle
+      --json                      Print JSON instead of text
+      --boot <BOOT>               Go on only if the server is still this run of it, the `boot` of `status --json`; else nothing is done or printed and the exit status is 4 [default: any run]
+  -h, --help                      Print help
+
+It moves a running flow's team to another agent account, as the account buttons of the Flow panel do: every
+agent of the team of that kind, the orchestrator too when it runs that agent, restarts in its own pane, so the
+pane ids stay, and goes on in its own conversation on the new account; the team's other agents stay as they are.
+By default the team restarts once it is idle: no agent of it working or waiting for an answer, no launch in
+flight and nothing typed in its panes; meanwhile the orchestrator is not woken and a send or a key to the team
+is refused, telling it to end its turn (it is told when the team is back, or that it did not restart), except
+keys to an agent waiting for an answer, so its prompt can be answered, until the conversations start moving.
+--now restarts it at once, cutting the turns in progress. A role that cannot resume (Gemini CLI, or one that
+never had a turn) starts over with its role's brief, an agent that cannot restart keeps its account and is
+listed as skipped, and the orchestrator is told that its team restarted. AGENT= with no account is the agent's
+system login. Naming the account the team already runs on cancels a change that waits. Without --run,
+--workspace or --worktree it is the run of the workspace this runs in, else the shown one; an agent of that run
+cannot change its own team's account. --json prints the answer: `state` is waiting, restarted (with --now: the
+panes, the skipped ones, the cut turns and the roles that started over), unchanged or cancelled.
+
+Examples:
+  cornercase flow account --worktree fix-login --account claude=personal
+  cornercase flow account --run 12 --account claude=work --account codex= --now
+
 ================================================================ cornercase flow order
 Put the flows in your order, as dragging them in Settings › Flows does
 
@@ -2182,7 +2301,7 @@ and events are added without it. `boot` names this run of the server and changes
 since ids last only one run; account add, account login, account restart, agents close, agents forget, agents reopen,
 changes base, changes discard, changes file, changes gap, changes list, changes merge-check,
 changes shared, changes stage, changes unstage, changes viewed, clone, close, collapse,
-config project, context, events, expand, files list, files read, files search, flow
+config project, context, events, expand, files list, files read, files search, flow account, flow
 close-when-merged, flow default, flow delete, flow export, flow files, flow import, flow list,
 flow messages, flow order, flow run, flow save, focus, go, group delete, group style, held,
 input, issue list, issue people, issue read, issue sources, keys, link, mark, move, move-pane,
@@ -2263,6 +2382,7 @@ Options:
       --workspace <ID>            Start on this workspace's active tab
       --project <ID>              Start on this project's active workspace
       --hidden                    Start hidden: the tab it shows does not count as seen until `view-set --visible`
+      --no-claim                  Never size the tab it shows: its terminals keep the size of the window or of the view that claimed it last, and the tab still counts as seen
       --bot <BOT>                 Start showing this bot's chat (its id or name) in place of its tab: its answers count as read and do not notify
       --boot <BOOT>               Go on only if the server is still this run of it, the `boot` of `status --json`; else nothing is done or printed and the exit status is 4 [default: any run]
   -h, --help                      Print help
@@ -2270,8 +2390,8 @@ Options:
 For programs that draw cornercase themselves, such as an editor extension or a GUI, so that each
 picks its own tab and size without touching the window or the others. It keeps running and prints
 the session as one JSON line each time it changes, like `status --follow`, with a `view` object:
-id, projection, active, cols, rows, shown (the project, workspace, tab and pane it shows) and
-controls (whether it sizes its tab's terminals now). The view lives while this command runs:
+id, projection, active, cols, rows, shown (the project, workspace, tab and pane it shows),
+controls (whether it sizes its tab's terminals now) and claims (false for a --no-claim view). The view lives while this command runs:
 stopping it closes the view and gives its tabs back. The first line is the state now; the view's id
 is in it. Keep it running in the background (`cornercase view --cols 120 --rows 40 > view.jsonl &`),
 read the id from the first line, and pass it as --view ID to `focus`, `open`, `clone`, `new-workspace`,
@@ -2293,12 +2413,15 @@ notification, and the tab behind the chat no longer counts as seen. `view-set --
 A tab's terminals take the size of the window or the view that claimed it last, without the
 window's sidebar and panels: a view claims the tab it shows when it opens, moves there or turns
 active, and using the window takes back the tab it shows. Only that one resizes them. Without
---cols and --rows the view only follows the session and sizes nothing. Shared with the window and
+--cols and --rows the view only follows the session and sizes nothing. --no-claim opens a view that
+never sizes its tab: the tab still counts as seen and `surface --view` is laid out at the view's
+size, while its terminals keep the size of the window or the view that claimed it last. Shared with the window and
 other views: the processes, the split layout, the focused pane of a tab, scrolling and selection.
 
 Examples:
   cornercase view --cols 120 --rows 40
   cornercase view --cols 120 --rows 40 --tab 7
+  cornercase view --cols 40 --rows 30 --no-claim --tab 7
 
 ================================================================ cornercase view-set
 Change a view: its size, whether it is active, take back the tab it shows, or say which bot's chat it shows
@@ -2313,7 +2436,8 @@ Options:
       --rows <N>                  New rows (1 to 500)
       --active                    Make it active again: it sizes its tab and streams terminals
       --inactive                  Make it inactive: it sizes nothing and streams no terminals, and the tab goes back
-      --claim                     Size the tab it shows from now on, even if the window or another view did last
+      --claim                     Size the tab it shows from now on, even if the window or another view did last, also for a view opened with --no-claim
+      --no-claim                  Stop sizing the tab it shows, from now on: the tab goes back to the window or the view that claimed it before, until --claim
       --visible                   Its window is back: agents in the tab it shows count as seen, and open pull requests are read again
       --hidden                    Its window is hidden or minimised: agents in the tab it shows notify again
       --bot <BOT>                 It shows this bot's chat (its id or name) in place of its tab; an empty one says it shows none
@@ -2324,7 +2448,8 @@ Options:
 Changes a view that `cornercase view` holds open. --cols and --rows resize it, --inactive makes it
 size nothing and stream no terminals (its tabs go to whoever claimed them before, else the window),
 --active turns it back on and claims its tab, and --claim takes its tab back from the window or
-another view. --hidden says its window is hidden or minimised, so agents in its tab notify again, and
+another view, also for a view opened with --no-claim. --no-claim gives its tab back and stops
+claiming it until --claim. --hidden says its window is hidden or minimised, so agents in its tab notify again, and
 --visible says it is back, which also reads the open pull requests again (not those read in the last
 10 seconds). --bot BOT says it shows that bot's chat in place of its tab, and --bot '' that it shows
 none. It prints the view as it is now.
@@ -2332,6 +2457,7 @@ none. It prints the view as it is now.
 Examples:
   cornercase view-set --view 41 --cols 100 --rows 30
   cornercase view-set --view 41 --claim
+  cornercase view-set --view 41 --no-claim
   cornercase view-set --view 41 --hidden
   cornercase view-set --view 41 --bot prs
 
@@ -2569,20 +2695,25 @@ Paste a file of this machine into a pane: kept on the server's machine, its path
 Usage: cornercase paste-file [OPTIONS] --pane <ID> [FILE]
 
 Arguments:
-  [FILE]  The file to paste, on this machine; - or none reads standard input
+  [FILE]  The file to paste, on this machine; - or none reads standard input; with --undo, the `path` a paste answered, on the server's machine
 
 Options:
       --pane <ID>                 The pane to act on; `cornercase status --panes` lists them
       --remote <DESTINATION>      Run the command against the cornercase of another machine, through ssh: a host from ~/.ssh/config, or user@host (or set CORNERCASE_REMOTE)
       --name <NAME>               The file's name there [default: FILE's name, else pasted, with an image's extension]
       --remote-command <COMMAND>  How to run cornercase there, as sh reads it, or on a Windows machine its path (~\ for the profile folder) [default: cornercase, also looked for in ~/.local/bin, ~/.cargo/bin and Homebrew's folders]
+      --undo                      Take a pasted file back: FILE is the `path` that paste answered, and the path is erased from the pane's input while it is still its draft
       --json                      Print JSON instead of text
       --boot <BOOT>               Go on only if the server is still this run of it, the `boot` of `status --json`; else nothing is done or printed and the exit status is 4 [default: any run]
   -h, --help                      Print help
 
 Keeps a file of the machine you run this on in the server's state folder and pastes its path into the pane, followed by a space (bracketed when the program asked for pastes so), so an agent there can open it. With --remote DESTINATION the file goes to that machine through ssh: a screenshot on your laptop becomes a path the agent on that machine can read.
 
-FILE is read here, up to 32 MB; without it, or with -, standard input is, and an empty one is refused. The name there is --name, else FILE's name, cleaned to letters, digits and . _ + - so the path needs no quoting; a name without an extension gets an image's own (png, jpg, gif, webp, bmp, ico), told by its first bytes. Each file gets a folder of its own in pasted/, next to the server's session.json: it is removed when the pane closes, and what an earlier server left there after 7 days. Prints the path; --json prints the pane, the path and the file's bytes.
+FILE is read here, up to 32 MB; without it, or with -, standard input is, and an empty one is refused. The name there is --name, else FILE's name, cleaned to letters, digits and . _ + - so the path needs no quoting; a name without an extension gets an image's own (png, jpg, gif, webp, bmp, ico), told by its first bytes. Each file gets a folder of its own in pasted/, next to the server's session.json: it is removed when the pane closes, and what an earlier server left there after 7 days. Prints the path; --json prints the pane, the path, the file's bytes and `paste`, a number.
+
+The pane then counts as having a draft, so a `send` waits for it as for a person's. Pass that `paste` to `send --after-paste` to send the text that goes with the file: once per file when you pasted several.
+
+--undo takes a pasted file back: FILE is then the `path` that paste answered, a path of the server's machine. cornercase erases it from the pane's input and removes its folder, but only while it is still the pane's draft and nothing came after it: the last file pasted there, with nothing typed, sent or pressed since. In a program whose input it cannot read (anything but Claude Code) it must be the only pasted file. Otherwise nothing is touched and it says why; --json prints `pane`, `path`, `removed` and `why` (unknown, not-draft, typed, not-last, not-alone, not-shown) and exits 0 either way. Right after the paste, Claude Code may not have drawn the file's `[Image #N]` yet, and the undo answers not-shown and leaves it: wait for it to show, then take it back again.
 
 Like `input`, it pastes whatever the program in the pane is doing: a dialog or a question there gets the path too.
 
@@ -2593,6 +2724,10 @@ Examples:
   cornercase --remote devbox paste-file --pane 12 ~/Desktop/shot.png --boot 4242-1700000000
   pngpaste - | cornercase --remote devbox paste-file --pane 12
   wl-paste --type image/png | cornercase --remote devbox paste-file --pane 12 --name error.png
+  id=$(cornercase paste-file --pane 12 shot.png --json | jq .paste)
+  cornercase send --pane 12 --after-paste "$id" --enter 'what is this?'
+  path=$(cornercase paste-file --pane 12 shot.png)
+  cornercase paste-file --undo --pane 12 "$path"
 
 ================================================================ cornercase theme
 Give programs in the terminals the colours you draw them with, or say where theirs come from
@@ -2808,6 +2943,7 @@ Arguments:
 Options:
       --remote <DESTINATION>      Run the command against the cornercase of another machine, through ssh: a host from ~/.ssh/config, or user@host (or set CORNERCASE_REMOTE)
       --routes                    With app: print the addresses the phone app reaches now, then end
+      --new-certificate           With app: make a new certificate first; every paired app is forgotten and needs the new code
       --remote-command <COMMAND>  How to run cornercase there, as sh reads it, or on a Windows machine its path (~\ for the profile folder) [default: cornercase, also looked for in ~/.local/bin, ~/.cargo/bin and Homebrew's folders]
       --json                      Print JSON instead of text
   -h, --help                      Print help
@@ -2831,13 +2967,17 @@ it says so as it does for its dialog. The address holds a code, so treat it as a
 written to server.log. Discord has no code: its owner is asked for while this runs.
 
 `app` pairs the cornercase phone app, on the same network or over Tailscale, once `phone_app` is on. Its
-address is the app's own code: ws://HOST:PORT/?code=CODE&also=HOST&name=NAME, with every address the
-computer listens on for the app (also= for each one after the first, IPv6 in brackets only in the first)
-and the computer's name. The app opens it as a WebSocket, which trades the code for a secret of its own
-and ends the command with {"paired": true}. --routes does not wait: it prints the addresses the app
-can reach now, one HOST:PORT per line or, with --json, {"routes": [{"host", "port"}]}, so an app
-that paired earlier can add a network that came up since. A paired app is forgotten with
-`config remove app.ID`.
+address is the app's own code: wss://HOST:PORT/?code=CODE&also=HOST&name=NAME&fp=FINGERPRINT, with every
+address the computer listens on for the app (also= for each one after the first, IPv6 in brackets only in
+the first), the computer's name and fp, the SHA-256 of the certificate the listener presents, in base64url
+without padding. The listener speaks TLS with a certificate of its own, made once for this computer: the
+app must accept that certificate only, never another one. It opens the address as a WebSocket, which
+trades the code for a secret of its own and ends the command with {"paired": true}. Plain ws:// on the
+same port is still answered, for apps paired before. --routes does not wait: it prints the addresses the
+app can reach now, one HOST:PORT per line or, with --json, {"routes": [{"host", "port"}],
+"fingerprint"}, so an app that paired earlier can add a network that came up since.
+--new-certificate makes a new certificate first, forgets every paired app and then shows the new code;
+it says so once on standard error. A paired app is forgotten with `config remove app.ID`.
 
 Examples:
   cornercase config set remote true
@@ -2845,6 +2985,7 @@ Examples:
   cornercase config set phone_app true
   cornercase config pair app --json
   cornercase config pair app --routes --json
+  cornercase config pair app --new-certificate --json
   printf '%s' "$BOT_TOKEN" | cornercase config secret telegram
   cornercase config pair telegram.chat --json
   cornercase --remote devbox config pair discord.chat
@@ -3161,13 +3302,40 @@ Options:
       --assignee <WHO>            me, anyone, a handle or, for Jira, Plane and Asana, an id from `issue people` (a handle needs --source) [alias: --owner]
       --author <WHO>              Who opened it: me, anyone, a handle or an id from `issue people` (a handle needs --source) [aliases: --requester, --creator, --reporter]
       --cached                    Answer from what the server already holds, without asking the trackers
+      --query <TEXT>              Only issues matching this text, searched by each tracker (Asana is filtered here, among what it lists)
+      --after <NEXT>              The page after the one that gave this `next` in --json; repeat --source and the filters
+      --all-projects              Every open project at once: each account tracker once, GitHub or GitLab once per project
       --json                      Print JSON instead of text
       --boot <BOOT>               Go on only if the server is still this run of it, the `boot` of `status --json`; else nothing is done or printed and the exit status is 4 [default: any run]
   -h, --help                      Print help
 
-A tracker that fails does not stop the others: it is named on stderr with its reason, its cached
-list is still printed (with --json, its entry in sources has an error), and the command exits 3
-after listing the others.
+A tracker that fails does not stop the others: it is named on stderr with its reason (with
+--json, its entry in sources has an error), and the command exits 3 after listing the others. A
+first page still prints that tracker's cached list, filtered by --query when there is one; a later
+page (--after) prints nothing for it. Each line ends with the project of a GitHub or GitLab issue
+(- for another tracker's).
+
+--query sends the text to each tracker's own search: GitHub's search syntax through gh (a word,
+label:bug, sort:updated-desc), GitLab's title and description, Shortcut's search with its
+operators, Linear's title or description, Jira's text ~ and Plane's search. Asana has no search
+for its lists, so cornercase filters the tasks it lists (up to ten pages of each) by key, title,
+state, labels and people, and says so on stderr. A search or a later page is never cached;
+--cached --query filters the list the server holds. With --json each entry of sources says
+"search": "tracker" or "local".
+
+Lists come in pages of about 100 (Plane can give up to 199 with a creator filter). A tracker that
+has more gives "next" in its entry of sources with --json, and stderr names the command for it,
+filters included; --after NEXT with the same --source, --project and filters prints the page after
+it. GitHub and GitLab give a next when a page came full, so the last
+one can be empty, and GitHub stops at 1,000 issues; Asana has no pages.
+
+--all-projects lists every open project at once: each account tracker (Shortcut, Linear, Jira,
+Plane, Asana) once, and GitHub or GitLab once per project, each issue with its project.
+
+Examples:
+  cornercase issue list --query login --json
+  cornercase issue list --source github --after 100 --json
+  cornercase issue list --all-projects --json
 
 ================================================================ cornercase issue read
 Print an issue's details, its description and its comments

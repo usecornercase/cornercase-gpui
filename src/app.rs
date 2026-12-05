@@ -529,6 +529,7 @@ impl Root {
             }
             s.jobs.keep_leaving(|workspace| shared.workspace(workspace).is_some());
             s.follow_accounts(&shared, cx);
+            s.follow_here(&shared, cx);
             s.session = Some(shared);
             s.follow_tunnels(cx);
             s.follow_machines(cx);

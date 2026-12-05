@@ -2,6 +2,10 @@
 
 Every pull request that changes the app adds a section here for its new version. The section becomes the notes of the GitHub Release and shows up in the window's update dialog, so write it for users.
 
+## 0.1.154
+
+- **Your own agents say where they run too.** While a machine shows its work here (one you have not hidden), the agents section ends this computer's agents with its name (`▭ mac`), as a machine's agents end with theirs (`☁ vps`). Name this computer in Settings › Machines; left empty, the computer's own name is used (its host name on Linux). On a narrow sidebar the `+N` of a folded agent is dropped first, then the name. It needs cornercase 0.14.17 or newer; with an older one, or with no machine shown, nothing changes.
+
 ## 0.1.153
 
 - **The Browser panel leaves your own Chrome alone on a Mac.** It ran Google Chrome itself, hidden, and while it did, Chrome from the Dock or Spotlight opened no window. It now runs Chrome's headless shell, downloaded the first time you open the panel (about 100 MB, kept in `~/Library/Application Support/cornercase-gpui`) and updated by itself. A `chrome-headless-shell` on your `PATH`, Google Chrome for Testing or `CORNERCASE_GPUI_CHROME` is used instead when there is one.

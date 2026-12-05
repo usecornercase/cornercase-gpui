@@ -91,13 +91,56 @@ pub(crate) struct Machine {
     pub error: Option<String>,
     pub updating: bool,
     pub problem: Option<String>,
+    pub shown: Option<bool>,
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Eq, Deserialize)]
 #[serde(default)]
 pub(crate) struct Here {
     pub icon: MachineIcon,
+    pub name: Option<String>,
     pub version: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct HereTag {
+    pub icon: MachineIcon,
+    pub name: String,
+}
+
+#[derive(Debug, Default)]
+pub(crate) struct HereRead {
+    here: Option<Here>,
+    read: Option<(String, u64)>,
+    asking: bool,
+}
+
+impl HereRead {
+    pub(crate) fn wanted(&self, boot: &str, revision: u64) -> bool {
+        !self.asking && self.read.as_ref().is_none_or(|(read, at)| read != boot || *at < revision)
+    }
+
+    pub(crate) fn ask(&mut self, boot: &str, revision: u64) {
+        self.asking = true;
+        self.read = Some((boot.to_string(), revision));
+    }
+
+    pub(crate) fn heard(&mut self, here: Option<Here>) -> bool {
+        self.asking = false;
+        here.is_some_and(|here| self.take(here))
+    }
+
+    pub(crate) fn take(&mut self, here: Here) -> bool {
+        let changed = self.here.as_ref() != Some(&here);
+        self.here = Some(here);
+        changed
+    }
+
+    pub(crate) fn tag(&self, machines: &[Machine]) -> Option<HereTag> {
+        let here = self.here.as_ref()?;
+        let name = here.name.as_deref().map(str::trim).filter(|name| !name.is_empty())?;
+        machines.iter().any(Machine::shown_here).then(|| HereTag { icon: here.icon, name: name.to_string() })
+    }
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Eq, Deserialize)]
@@ -194,6 +237,10 @@ impl NextTry {
 }
 
 impl Machine {
+    pub(crate) fn shown_here(&self) -> bool {
+        self.problem.is_none() && self.shown != Some(false)
+    }
+
     pub(crate) fn linked(&self) -> bool {
         self.problem.is_none() && self.state == LinkState::Linked
     }

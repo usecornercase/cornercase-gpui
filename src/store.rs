@@ -23,6 +23,7 @@ use crate::prefs::{self, Prefs};
 
 mod bots;
 mod browse;
+mod here;
 mod jobs;
 mod machine_read;
 mod machines_there;

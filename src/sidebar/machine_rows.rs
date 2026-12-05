@@ -12,6 +12,7 @@ use super::rows::{End, Listing, chevron, hover_button, hover_listener, name_labe
 use super::tab_rows::{tab_details, tab_text, tab_title};
 use super::workspace::{detail_row, plural};
 use crate::app::Root;
+use crate::model::machines::MachineIcon;
 use crate::model::{Aim, MachinePlace, MachineSeen, Session, Tab, ThereId, ThereProject, ThereWorkspace};
 use crate::theme::colours;
 use crate::ui;
@@ -103,6 +104,10 @@ fn leaving_dim(leaving: bool) -> f32 {
 }
 
 pub(super) fn machine_tag(seen: &MachineSeen) -> Div {
+    tag_of(seen.icon, seen.name.clone())
+}
+
+pub(super) fn tag_of(icon: MachineIcon, name: String) -> Div {
     div()
         .flex()
         .min_w_0()
@@ -110,8 +115,8 @@ pub(super) fn machine_tag(seen: &MachineSeen) -> Div {
         .gap(px(3.))
         .text_size(px(11.))
         .text_color(colours::muted())
-        .child(ui::icon(seen.icon.icon(), 11.).text_color(colours::muted()))
-        .child(div().min_w_0().child(ui::one_line(seen.name.clone())))
+        .child(ui::icon(icon.icon(), 11.).text_color(colours::muted()))
+        .child(div().min_w_0().child(ui::one_line(name)))
 }
 
 pub(super) fn row_end(end: End, hovered: bool) -> Div {

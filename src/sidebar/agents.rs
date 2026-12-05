@@ -70,6 +70,7 @@ impl Root {
             scope: "section-agent",
             place: with_place.then(|| place(session, row.workspace)).flatten(),
             closable: true,
+            tag: self.store.read(cx).here_tag(),
         };
         self.render_agent(row, shown, &place, cx)
     }
