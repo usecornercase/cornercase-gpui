@@ -691,6 +691,7 @@ fn a_window_that_starts_while_another_quits_writes_its_pid_after_the_cleanup_not
             fs::write(at.join(BROWSER_PID), std::process::id().to_string()).expect("the new browser's pid");
         }));
         waiting.recv_timeout(Duration::from_secs(30)).expect("the start waits for the quit");
+        true
     });
     starting.expect("a start").join().expect("the start's thread");
     let kept = fs::read_to_string(profile.join(BROWSER_PID)).expect("the new pid survives the cleanup");
@@ -699,16 +700,69 @@ fn a_window_that_starts_while_another_quits_writes_its_pid_after_the_cleanup_not
 }
 
 #[test]
-fn quitting_does_not_wait_for_a_window_that_holds_the_lock_longer_than_it_may() {
+fn quitting_stops_the_browser_but_removes_nothing_when_it_cannot_take_the_lock_in_time() {
     let profile = scratch_profile("quit-busy");
     let busy = take_launch_lock(&profile, &|_| {}).expect("the lock");
     assert!(lock_within(&profile, Duration::ZERO).is_none());
     let mut stopped = false;
     fs::write(profile.join(BROWSER_PID), u32::MAX.to_string()).expect("the pid");
-    stop_and_forget(&profile, u32::MAX, Duration::ZERO, || stopped = true);
+    stop_and_forget(&profile, u32::MAX, Duration::ZERO, || {
+        stopped = true;
+        true
+    });
     assert!(stopped);
-    assert!(!profile.join(BROWSER_PID).exists());
+    assert!(profile.join(BROWSER_PID).exists());
     drop(busy);
     assert!(lock_within(&profile, Duration::ZERO).is_some());
     let _ = fs::remove_dir_all(&profile);
+}
+
+#[test]
+fn quitting_keeps_the_pid_of_a_browser_that_is_still_alive() {
+    let profile = scratch_profile("quit-alive");
+    fs::write(profile.join(BROWSER_PID), u32::MAX.to_string()).expect("the pid");
+    fs::write(profile.join(OWNER), std::process::id().to_string()).expect("the owner");
+    stop_and_forget(&profile, u32::MAX, Duration::from_secs(30), || false);
+    assert!(profile.join(BROWSER_PID).exists());
+    assert!(profile.join(OWNER).exists());
+    stop_and_forget(&profile, u32::MAX, Duration::from_secs(30), || true);
+    assert!(!profile.join(BROWSER_PID).exists());
+    assert!(!profile.join(OWNER).exists());
+    let _ = fs::remove_dir_all(&profile);
+}
+
+#[test]
+fn a_record_of_a_browser_that_died_does_not_hide_the_one_now_serving_the_profile() {
+    let profile = scratch_profile("switch-replaced");
+    fs::write(profile.join(BROWSER_PID), std::process::id().to_string()).expect("the pid of another start's browser");
+    let stopped = std::cell::RefCell::new(Vec::new());
+    let stop = |pid: u32, _: &Path| {
+        stopped.borrow_mut().push(pid);
+        true
+    };
+    let died = Owned { child: None, pid: Some(u32::MAX) };
+    stop_owned(died, &profile, &stop).expect("the browser that serves the profile is stopped");
+    assert_eq!(*stopped.borrow(), [std::process::id()]);
+    assert!(!profile.join(BROWSER_PID).exists());
+    let _ = fs::remove_dir_all(&profile);
+}
+
+#[test]
+fn a_switch_with_nothing_running_stops_nothing() {
+    let profile = scratch_profile("switch-nothing");
+    let stop = |_: u32, _: &Path| panic!("nothing runs");
+    stop_owned(Owned { child: None, pid: Some(u32::MAX) }, &profile, &stop).expect("nothing to stop");
+    stop_owned(Owned::default(), &profile, &stop).expect("nothing to stop");
+    let _ = fs::remove_dir_all(&profile);
+}
+
+#[test]
+fn the_snap_profile_is_known_before_the_first_launch_uses_it() {
+    let dir = scratch_profile("snap-first");
+    let wrapper = dir.join("chromium-wrapper");
+    fs::write(&wrapper, b"#!/bin/sh\nexec /snap/bin/chromium \"$@\"\n").expect("a wrapper");
+    let (chosen, profile) = chosen_and_profile(&OnceLock::new(), (Os::Linux, false), || Some(wrapper.clone()));
+    assert_eq!(chosen.map(|c| c.exe), Some(wrapper));
+    assert!(profile.ends_with("snap/chromium/common/cornercase-gpui-browser"));
+    let _ = fs::remove_dir_all(&dir);
 }

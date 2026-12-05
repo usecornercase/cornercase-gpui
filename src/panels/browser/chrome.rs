@@ -297,8 +297,7 @@ pub(crate) fn active_port(text: &str) -> Option<Endpoint> {
 
 pub(crate) fn attach_or_launch(step: &dyn Fn(Step)) -> Result<Started> {
     let pinned = pinned();
-    let profile = profile();
-    let cached = chosen_in(&CHOSEN, (Os::CURRENT, pinned), find);
+    let (cached, profile) = chosen_and_profile(&CHOSEN, (Os::CURRENT, pinned), find);
     fs::create_dir_all(&profile).with_context(|| format!("could not make {}", profile.display()))?;
     let (_one_at_a_time, chosen) = choose_alone(&profile, step, (Os::CURRENT, pinned), cached, find)?;
     if let Some((endpoint, pid)) = running(&profile) {
@@ -316,6 +315,15 @@ pub(crate) fn attach_or_launch(step: &dyn Fn(Step)) -> Result<Started> {
     let mut now = started(Os::CURRENT, endpoint, Some(&launch_with.exe), (pinned, &profile));
     now.fallback = launch_with.fallback;
     Ok(now)
+}
+
+fn chosen_and_profile(
+    cell: &OnceLock<Chosen>,
+    (os, pinned): (Os, bool),
+    look: impl FnOnce() -> Option<PathBuf>,
+) -> (Option<Chosen>, PathBuf) {
+    let chosen = chosen_in(cell, (os, pinned), look);
+    (chosen, profile_in(cell))
 }
 
 fn open_launch_lock(profile: &Path) -> std::io::Result<fs::File> {
@@ -454,26 +462,34 @@ pub(crate) fn switch_to_shell() -> Result<()> {
 }
 
 fn stop_profile_browser(profile: &Path) -> Result<()> {
-    let owned = std::mem::take(&mut *OWNED.lock());
+    stop_owned(std::mem::take(&mut *OWNED.lock()), profile, &stop_and_wait)
+}
+
+fn still_there(mut owned: Owned) -> Owned {
+    let exited = owned.child.as_mut().is_some_and(|child| child.try_wait().ok().flatten().is_some());
+    let gone = owned.child.is_none() && owned.pid.is_some_and(|pid| !alive(pid));
+    if exited || gone { Owned::default() } else { owned }
+}
+
+fn stop_owned(owned: Owned, profile: &Path, stop: &dyn Fn(u32, &Path) -> bool) -> Result<()> {
+    let owned = still_there(owned);
     match (owned.child, owned.pid) {
         (Some(child), Some(pid)) => {
             end(child, pid, profile);
             forget(profile, Some(pid));
-            Ok(())
         }
-        (None, Some(pid)) => stop_adopted(pid, profile),
-        _ => {
-            let Some(pid) = browser_pid(profile).filter(|pid| alive(*pid)) else {
-                forget(profile, None);
-                return Ok(());
-            };
-            stop_adopted(pid, profile)
-        }
+        (None, Some(pid)) => stop_adopted(pid, profile, stop)?,
+        _ => {}
     }
+    let Some(serving) = browser_pid(profile).filter(|pid| alive(*pid)) else {
+        forget(profile, None);
+        return Ok(());
+    };
+    stop_adopted(serving, profile, stop)
 }
 
-fn stop_adopted(pid: u32, profile: &Path) -> Result<()> {
-    if stop_and_wait(pid, profile) {
+fn stop_adopted(pid: u32, profile: &Path, stop: &dyn Fn(u32, &Path) -> bool) -> Result<()> {
+    if stop(pid, profile) {
         forget(profile, Some(pid));
         return Ok(());
     }
@@ -667,7 +683,7 @@ fn adopt_if_orphan(profile: &Path) {
     if owner.is_some_and(alive) {
         return;
     }
-    let Some(pid) = browser_pid(profile) else { return };
+    let Some(pid) = browser_pid(profile).filter(|pid| alive(*pid)) else { return };
     let _ = fs::write(profile.join(OWNER), std::process::id().to_string());
     *OWNED.lock() = Owned { child: None, pid: Some(pid) };
 }
@@ -743,17 +759,20 @@ pub(crate) fn quit() {
     let profile = profile();
     let Some(pid) = owned.pid else { return };
     stop_and_forget(&profile, pid, QUIT_LOCK_WAIT, || match owned.child {
-        Some(child) => end(child, pid, &profile),
-        None => {
-            ask_to_stop(Os::CURRENT, pid, &profile);
+        Some(child) => {
+            end(child, pid, &profile);
+            true
         }
+        None => stop_and_wait(pid, &profile),
     });
 }
 
-fn stop_and_forget(profile: &Path, stopped: u32, wait: Duration, stop: impl FnOnce()) {
-    let _alone = lock_within(profile, wait);
-    stop();
-    forget(profile, Some(stopped));
+fn stop_and_forget(profile: &Path, stopped: u32, wait: Duration, stop: impl FnOnce() -> bool) {
+    let alone = lock_within(profile, wait);
+    let gone = stop();
+    if alone.is_some() && gone {
+        forget(profile, Some(stopped));
+    }
 }
 
 fn end(mut child: Child, pid: u32, profile: &Path) {
