@@ -113,6 +113,7 @@ pub(crate) struct HereRead {
     here: Option<Here>,
     read: Option<(String, u64)>,
     asking: bool,
+    delivered: u64,
 }
 
 impl HereRead {
@@ -120,17 +121,23 @@ impl HereRead {
         !self.asking && self.read.as_ref().is_none_or(|(read, at)| read != boot || *at < revision)
     }
 
-    pub(crate) fn ask(&mut self, boot: &str, revision: u64) {
+    pub(crate) fn ask(&mut self, boot: &str, revision: u64) -> u64 {
         self.asking = true;
         self.read = Some((boot.to_string(), revision));
+        self.delivered
     }
 
-    pub(crate) fn heard(&mut self, here: Option<Here>) -> bool {
+    pub(crate) fn heard(&mut self, since: u64, here: Option<Here>) -> bool {
         self.asking = false;
-        here.is_some_and(|here| self.take(here))
+        here.filter(|_| since == self.delivered).is_some_and(|here| self.replace(here))
     }
 
     pub(crate) fn take(&mut self, here: Here) -> bool {
+        self.delivered += 1;
+        self.replace(here)
+    }
+
+    fn replace(&mut self, here: Here) -> bool {
         let changed = self.here.as_ref() != Some(&here);
         self.here = Some(here);
         changed

@@ -243,7 +243,7 @@ fn a_row_with_nothing_to_count_needs_no_timer() {
 
 fn named(name: Option<&str>) -> HereRead {
     let mut read = HereRead::default();
-    read.heard(Some(Here { icon: MachineIcon::Laptop, name: name.map(str::to_string), version: String::new() }));
+    read.take(Here { icon: MachineIcon::Laptop, name: name.map(str::to_string), version: String::new() });
     read
 }
 
@@ -298,9 +298,9 @@ fn no_tag_when_the_server_does_not_name_this_computer() {
 fn the_name_is_asked_once_per_boot_and_settings_revision() {
     let mut read = HereRead::default();
     assert!(read.wanted("b1", 3));
-    read.ask("b1", 3);
+    let since = read.ask("b1", 3);
     assert!(!read.wanted("b1", 4));
-    read.heard(Some(Here::default()));
+    read.heard(since, Some(Here::default()));
     assert!(!read.wanted("b1", 3));
     assert!(read.wanted("b1", 4));
     assert!(read.wanted("b2", 3));
@@ -309,8 +309,8 @@ fn the_name_is_asked_once_per_boot_and_settings_revision() {
 #[test]
 fn a_failed_read_keeps_the_last_name_and_does_not_ask_again() {
     let mut read = named(Some("mac"));
-    read.ask("b1", 3);
-    assert!(!read.heard(None));
+    let since = read.ask("b1", 3);
+    assert!(!read.heard(since, None));
     assert!(!read.wanted("b1", 3));
     assert!(read.tag(&[machine(LinkState::Linked)]).is_some());
 }
@@ -319,17 +319,45 @@ fn a_failed_read_keeps_the_last_name_and_does_not_ask_again() {
 fn hearing_the_same_name_again_changes_nothing() {
     let mut read = named(Some("mac"));
     let same = Here { icon: MachineIcon::Laptop, name: Some("mac".into()), version: String::new() };
-    assert!(!read.heard(Some(same)));
+    let since = read.ask("b1", 3);
+    assert!(!read.heard(since, Some(same)));
     let renamed = Here { icon: MachineIcon::Laptop, name: Some("studio".into()), version: String::new() };
-    assert!(read.heard(Some(renamed)));
+    assert!(read.heard(since, Some(renamed)));
 }
 
 #[test]
 fn the_sheet_s_list_does_not_end_the_read_in_flight() {
     let mut read = HereRead::default();
-    read.ask("b1", 3);
+    let since = read.ask("b1", 3);
     read.take(Here { icon: MachineIcon::Laptop, name: Some("mac".into()), version: String::new() });
     assert!(!read.wanted("b1", 4));
-    read.heard(None);
+    read.heard(since, None);
     assert!(read.wanted("b1", 4));
+}
+
+fn here_named(name: &str) -> Here {
+    Here { icon: MachineIcon::Laptop, name: Some(name.into()), version: String::new() }
+}
+
+fn tagged_name(read: &HereRead) -> Option<String> {
+    read.tag(&[machine(LinkState::Linked)]).map(|tag| tag.name)
+}
+
+#[test]
+fn an_older_read_does_not_undo_the_name_the_sheet_gave() {
+    let mut read = HereRead::default();
+    let since = read.ask("b1", 3);
+    read.take(here_named("studio"));
+    assert!(!read.heard(since, Some(here_named("mac"))));
+    assert_eq!(tagged_name(&read).as_deref(), Some("studio"));
+    assert!(read.wanted("b1", 4));
+}
+
+#[test]
+fn a_read_asked_after_the_sheet_gave_its_name_is_taken() {
+    let mut read = HereRead::default();
+    read.take(here_named("mac"));
+    let since = read.ask("b1", 3);
+    assert!(read.heard(since, Some(here_named("studio"))));
+    assert_eq!(tagged_name(&read).as_deref(), Some("studio"));
 }

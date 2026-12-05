@@ -10,23 +10,26 @@ impl Store {
         if !self.there.here.wanted(&session.boot, session.config.revision) {
             return;
         }
-        self.there.here.ask(&session.boot, session.config.revision);
-        run(cx, args(&["machines", "--json"]), |this: &mut Store, result, cx| {
+        let since = self.there.here.ask(&session.boot, session.config.revision);
+        run(cx, args(&["machines", "--json"]), move |this: &mut Store, result, cx| {
             let here = result.and_then(|out| machines::parse_list(&out)).map(|list| list.here);
-            this.here_heard(here, cx);
+            this.here_heard(since, here, cx);
+            if let Some(session) = this.session.clone() {
+                this.follow_here(&session, cx);
+            }
         });
     }
 
-    fn here_heard(&mut self, here: anyhow::Result<Here>, cx: &mut Context<Self>) {
+    fn here_heard(&mut self, since: u64, here: anyhow::Result<Here>, cx: &mut Context<Self>) {
         match here {
             Ok(here) => {
-                let changed = self.there.here.heard(Some(here));
+                let changed = self.there.here.heard(since, Some(here));
                 if changed {
                     cx.notify();
                 }
             }
             Err(e) => {
-                self.there.here.heard(None);
+                self.there.here.heard(since, None);
                 let text = format!("Could not read this computer's name: {}", cli::reason(&e));
                 self.toast(text, ToastKind::Error, cx);
             }
