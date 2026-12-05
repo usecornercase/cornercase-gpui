@@ -10,6 +10,7 @@ use std::time::{Duration, Instant};
 use anyhow::{Context as _, Result, bail};
 use parking_lot::Mutex;
 
+use super::shell::{self, Step};
 use super::socket::{self, Message};
 use crate::desktop;
 use crate::platform::{self, Os};
@@ -17,6 +18,10 @@ use crate::platform::{self, Os};
 const PREFERRED_PORT: u16 = 9222;
 const ACTIVE_PORT: &str = "DevToolsActivePort";
 const OWNER: &str = "cornercase-owner";
+const BROWSER_PID: &str = "cornercase-browser";
+const LAUNCH_LOCK: &str = "cornercase-launch.lock";
+const CHROME_VARIABLE: &str = "CORNERCASE_GPUI_CHROME";
+const SHELL_PROGRAM: &str = "chrome-headless-shell";
 const PORT_FILE: &str = "cornercase-port";
 const SNAP_BIN: &str = "/snap/bin";
 const SINGLETON_LOCK: &str = "SingletonLock";
@@ -24,6 +29,7 @@ const START_WAIT: Duration = Duration::from_secs(20);
 const POLL: Duration = Duration::from_millis(100);
 const LAST_WORDS: Duration = Duration::from_secs(1);
 const STOP_WAIT: Duration = Duration::from_millis(1500);
+const QUIT_LOCK_WAIT: Duration = Duration::from_secs(3);
 const CLOSE_ANSWER: Duration = Duration::from_millis(500);
 const LINE_MAX: u64 = 4096;
 const CLOSE: &str = r#"{"id":1,"method":"Browser.close"}"#;
@@ -45,7 +51,10 @@ const NAMES: &[&str] = &[
 
 const WINDOWS_NAMES: &[&str] = &["chrome.exe", "brave.exe", "msedge.exe", "chrome-headless-shell.exe"];
 
-const MAC_APPS: &[&str] = &["Google Chrome", "Chromium", "Microsoft Edge", "Brave Browser", "Google Chrome Canary"];
+const TESTING_APPS: &[&str] = &["Google Chrome for Testing"];
+
+const EVERYDAY_APPS: &[&str] =
+    &["Chromium", "Google Chrome", "Microsoft Edge", "Brave Browser", "Google Chrome Canary"];
 
 const WINDOWS_ROOTS: &[&str] = &["ProgramFiles", "ProgramFiles(x86)", "LOCALAPPDATA"];
 
@@ -73,12 +82,27 @@ struct Owned {
 
 static OWNED: Mutex<Owned> = Mutex::new(Owned { child: None, pid: None });
 
+#[derive(Clone)]
 struct Chosen {
     exe: PathBuf,
     profile: PathBuf,
 }
 
+pub(crate) struct Started {
+    pub(crate) endpoint: Endpoint,
+    pub(crate) everyday: Option<String>,
+    pub(crate) kept: bool,
+    pub(crate) fallback: Option<String>,
+}
+
 static CHOSEN: OnceLock<Chosen> = OnceLock::new();
+
+static DOWNLOAD_ERROR: Mutex<Option<String>> = Mutex::new(None);
+
+struct Launch {
+    exe: PathBuf,
+    fallback: Option<String>,
+}
 
 #[derive(Default)]
 struct Said {
@@ -86,22 +110,62 @@ struct Said {
     ended: bool,
 }
 
-pub(crate) fn find() -> Option<PathBuf> {
-    if let Some(path) = std::env::var_os("CORNERCASE_GPUI_CHROME") {
-        return Some(PathBuf::from(path)).filter(|p| p.is_file());
-    }
-    let on_path = || path_names(Os::CURRENT).iter().find_map(|name| desktop::on_path(name));
-    let found = candidates(Os::CURRENT, &home(), &|name| std::env::var_os(name));
-    found.into_iter().find(|p| p.is_file()).or_else(on_path)
+fn pinned() -> bool {
+    std::env::var_os(CHROME_VARIABLE).is_some()
 }
 
-fn chosen_in(cell: &OnceLock<Chosen>, look: impl FnOnce() -> Option<PathBuf>) -> Option<&Chosen> {
+pub(crate) fn find() -> Option<PathBuf> {
+    if let Some(path) = std::env::var_os(CHROME_VARIABLE) {
+        return Some(PathBuf::from(path)).filter(|p| p.is_file());
+    }
+    let shell = own_shell(Os::CURRENT, &shell::root(&profile_for(None, Os::CURRENT)));
+    let apps = candidates(Os::CURRENT, &home(), &|name| std::env::var_os(name));
+    let on_path = || path_names(Os::CURRENT).iter().find_map(|name| desktop::on_path(name));
+    pick(shell, &apps, &|path| path.is_file(), &on_path)
+}
+
+fn pick(
+    shell: Option<PathBuf>,
+    apps: &[PathBuf],
+    is_file: &dyn Fn(&Path) -> bool,
+    on_path: &dyn Fn() -> Option<PathBuf>,
+) -> Option<PathBuf> {
+    shell.or_else(|| apps.iter().find(|p| is_file(p)).cloned()).or_else(on_path)
+}
+
+fn own_shell(os: Os, root: &Path) -> Option<PathBuf> {
+    if os != Os::Mac {
+        return None;
+    }
+    let kept = shell::platform(os, std::env::consts::ARCH).and_then(|platform| shell::kept(root, platform));
+    kept.map(|(_, path)| path).or_else(|| desktop::on_path(SHELL_PROGRAM))
+}
+
+fn everyday_name(os: Os, exe: &Path) -> Option<&'static str> {
+    if os != Os::Mac {
+        return None;
+    }
+    let named = |path: &Path| {
+        EVERYDAY_APPS.iter().find(|app| path.ends_with(format!("{app}.app/Contents/MacOS/{app}"))).copied()
+    };
+    named(exe).or_else(|| fs::canonicalize(exe).ok().and_then(|real| named(&real)))
+}
+
+fn chosen_in(
+    cell: &OnceLock<Chosen>,
+    (os, pinned): (Os, bool),
+    look: impl FnOnce() -> Option<PathBuf>,
+) -> Option<Chosen> {
     if let Some(chosen) = cell.get() {
-        return Some(chosen);
+        return Some(chosen.clone());
     }
     let exe = look()?;
-    let profile = profile_for(Some(&exe), Os::CURRENT);
-    Some(cell.get_or_init(|| Chosen { exe, profile }))
+    let profile = profile_for(Some(&exe), os);
+    let chosen = Chosen { exe, profile };
+    if !pinned && everyday_name(os, &chosen.exe).is_some() {
+        return Some(chosen);
+    }
+    Some(cell.get_or_init(|| chosen).clone())
 }
 
 fn home() -> PathBuf {
@@ -119,10 +183,11 @@ pub(crate) fn candidates(os: Os, home: &Path, var: &dyn Fn(&str) -> Option<OsStr
     match os {
         Os::Mac => {
             let roots = [PathBuf::from("/Applications"), home.join("Applications")];
-            roots
+            let groups = [TESTING_APPS, EVERYDAY_APPS];
+            let apps = groups
                 .iter()
-                .flat_map(|root| MAC_APPS.iter().map(move |app| root.join(format!("{app}.app/Contents/MacOS/{app}"))))
-                .collect()
+                .flat_map(|apps| roots.iter().flat_map(move |root| apps.iter().map(move |app| (root, app))));
+            apps.map(|(root, app)| root.join(format!("{app}.app/Contents/MacOS/{app}"))).collect()
         }
         Os::Windows => {
             let roots: Vec<OsString> =
@@ -230,15 +295,229 @@ pub(crate) fn active_port(text: &str) -> Option<Endpoint> {
     path.starts_with('/').then(|| Endpoint { port, url: format!("ws://127.0.0.1:{port}{path}") })
 }
 
-pub(crate) fn attach_or_launch() -> Result<Endpoint> {
-    let chosen = chosen_in(&CHOSEN, find);
-    let profile = profile();
+pub(crate) fn attach_or_launch(step: &dyn Fn(Step)) -> Result<Started> {
+    let pinned = pinned();
+    let (cached, profile) = chosen_and_profile(&CHOSEN, (Os::CURRENT, pinned), find);
     fs::create_dir_all(&profile).with_context(|| format!("could not make {}", profile.display()))?;
-    if let Some(endpoint) = running(&profile) {
+    let (_one_at_a_time, chosen) = choose_alone(&profile, step, (Os::CURRENT, pinned), cached, find)?;
+    if let Some((endpoint, pid)) = running(&profile) {
         adopt_if_orphan(&profile);
-        return Ok(endpoint);
+        let exe = running_exe(pid).or_else(|| chosen.map(|c| c.exe));
+        return Ok(with_fallback(started(Os::CURRENT, endpoint, exe.as_deref(), (pinned, &profile))));
     }
-    launch(&chosen.context(NO_CHROME)?.exe, &profile)
+    let download = || download_shell(step, &profile);
+    let launch_with = to_launch(&CHOSEN, (Os::CURRENT, pinned), chosen, download)?;
+    clear_stale_lock(&launch_with.exe, &profile);
+    let endpoint = launch(&launch_with.exe, &profile)?;
+    if let Some(version) = shell::launched(&shell::root(&profile), &launch_with.exe) {
+        shell::sweep(&shell::root(&profile), &version);
+    }
+    let mut now = started(Os::CURRENT, endpoint, Some(&launch_with.exe), (pinned, &profile));
+    now.fallback = launch_with.fallback;
+    Ok(now)
+}
+
+fn chosen_and_profile(
+    cell: &OnceLock<Chosen>,
+    (os, pinned): (Os, bool),
+    look: impl FnOnce() -> Option<PathBuf>,
+) -> (Option<Chosen>, PathBuf) {
+    let chosen = chosen_in(cell, (os, pinned), look);
+    (chosen, profile_in(cell))
+}
+
+fn open_launch_lock(profile: &Path) -> std::io::Result<fs::File> {
+    fs::OpenOptions::new().create(true).truncate(false).read(true).write(true).open(profile.join(LAUNCH_LOCK))
+}
+
+fn take_launch_lock(profile: &Path, step: &dyn Fn(Step)) -> Result<fs::File> {
+    let file = open_launch_lock(profile).map_err(|e| lock_failed(profile, &e))?;
+    let locked = match file.try_lock() {
+        Ok(()) => Ok(()),
+        Err(fs::TryLockError::WouldBlock) => {
+            step(Step::Waiting);
+            file.lock()
+        }
+        Err(fs::TryLockError::Error(e)) => Err(e),
+    };
+    locked.map(|()| file).map_err(|e| lock_failed(profile, &e))
+}
+
+fn lock_failed(profile: &Path, why: &std::io::Error) -> anyhow::Error {
+    anyhow::anyhow!(
+        "could not take the browser's launch lock in {}: {why}. CORNERCASE_GPUI_BROWSER_PROFILE can name a folder \
+         on a disk that supports file locks",
+        profile.display()
+    )
+}
+
+fn lock_within(profile: &Path, wait: Duration) -> Option<fs::File> {
+    let file = open_launch_lock(profile).ok()?;
+    let started = Instant::now();
+    loop {
+        match file.try_lock() {
+            Ok(()) => return Some(file),
+            Err(fs::TryLockError::WouldBlock) if started.elapsed() < wait => std::thread::sleep(POLL),
+            Err(_) => return None,
+        }
+    }
+}
+
+fn choose_alone(
+    profile: &Path,
+    step: &dyn Fn(Step),
+    (os, pinned): (Os, bool),
+    cached: Option<Chosen>,
+    look: impl FnOnce() -> Option<PathBuf>,
+) -> Result<(fs::File, Option<Chosen>)> {
+    let held = take_launch_lock(profile, step)?;
+    Ok((held, reselect(os, pinned, cached, profile, look)))
+}
+
+fn while_alone<T>(profile: &Path, then: impl FnOnce() -> T) -> Result<T> {
+    let _alone = take_launch_lock(profile, &|_| {})?;
+    Ok(then())
+}
+
+fn reselect(
+    os: Os,
+    pinned: bool,
+    chosen: Option<Chosen>,
+    profile: &Path,
+    look: impl FnOnce() -> Option<PathBuf>,
+) -> Option<Chosen> {
+    let own = |exe: PathBuf| Chosen { exe, profile: profile.to_path_buf() };
+    let shell = if pinned { None } else { own_shell(os, &shell::root(profile)) };
+    shell.map(own).or_else(|| chosen.filter(|c| c.exe.is_file())).or_else(|| look().map(own))
+}
+
+fn clear_stale_lock(exe: &Path, profile: &Path) {
+    if exe.file_name().is_some_and(|name| name == SHELL_PROGRAM) {
+        let _ = fs::remove_file(profile.join(SINGLETON_LOCK));
+    }
+}
+
+fn with_fallback(mut started: Started) -> Started {
+    started.fallback = started.everyday.as_ref().and_then(|_| DOWNLOAD_ERROR.lock().clone());
+    started
+}
+
+fn started(os: Os, endpoint: Endpoint, exe: Option<&Path>, (pinned, profile): (bool, &Path)) -> Started {
+    let everyday = exe.filter(|_| !pinned).and_then(|exe| everyday_name(os, exe));
+    let kept = !pinned && exe.is_some_and(|exe| exe.starts_with(shell::root(profile)));
+    Started { endpoint, everyday: everyday.map(str::to_string), kept, fallback: None }
+}
+
+fn wants_shell(os: Os, chosen: Option<&Chosen>, pinned: bool) -> bool {
+    let everyday = chosen.is_none_or(|c| everyday_name(os, &c.exe).is_some());
+    os == Os::Mac && !pinned && everyday
+}
+
+fn to_launch(
+    cell: &OnceLock<Chosen>,
+    (os, pinned): (Os, bool),
+    chosen: Option<Chosen>,
+    download: impl FnOnce() -> Result<PathBuf>,
+) -> Result<Launch> {
+    if !wants_shell(os, chosen.as_ref(), pinned) {
+        return Ok(Launch { exe: chosen.context(NO_CHROME)?.exe, fallback: None });
+    }
+    match download() {
+        Ok(exe) => {
+            let _ = chosen_in(cell, (os, pinned), || Some(exe.clone()));
+            Ok(Launch { exe, fallback: None })
+        }
+        Err(e) => match chosen {
+            Some(chosen) => Ok(Launch { exe: chosen.exe, fallback: Some(format!("{e:#}")) }),
+            None => bail!("{NO_CHROME}, and {}", shell::failure(&format!("{e:#}"))),
+        },
+    }
+}
+
+fn download_shell(step: &dyn Fn(Step), profile: &Path) -> Result<PathBuf> {
+    if let Some(earlier) = DOWNLOAD_ERROR.lock().clone() {
+        bail!("{earlier}");
+    }
+    let platform = shell::here().context("this machine has no headless shell to download")?;
+    let got = shell::fetch(&shell::root(profile), platform, step);
+    if let Err(e) = &got {
+        *DOWNLOAD_ERROR.lock() = Some(format!("{e:#}"));
+    }
+    got
+}
+
+pub(crate) fn retry_download() {
+    *DOWNLOAD_ERROR.lock() = None;
+}
+
+pub(crate) fn switch_to_shell() -> Result<()> {
+    let profile = profile();
+    let root = shell::root(&profile);
+    let platform = shell::here().context("Chrome's headless shell is only used on a Mac")?;
+    retry_download();
+    if shell::kept(&root, platform).is_none() {
+        download_shell(&|_| {}, &profile).map_err(|e| anyhow::anyhow!(shell::failure(&format!("{e:#}"))))?;
+    }
+    while_alone(&profile, || stop_profile_browser(&profile))?
+}
+
+fn stop_profile_browser(profile: &Path) -> Result<()> {
+    stop_owned(std::mem::take(&mut *OWNED.lock()), profile, &stop_and_wait)
+}
+
+fn still_there(mut owned: Owned) -> Owned {
+    let exited = owned.child.as_mut().is_some_and(|child| child.try_wait().ok().flatten().is_some());
+    let gone = owned.child.is_none() && owned.pid.is_some_and(|pid| !alive(pid));
+    if exited || gone { Owned::default() } else { owned }
+}
+
+fn stop_owned(owned: Owned, profile: &Path, stop: &dyn Fn(u32, &Path) -> bool) -> Result<()> {
+    let owned = still_there(owned);
+    match (owned.child, owned.pid) {
+        (Some(child), Some(pid)) => {
+            end(child, pid, profile);
+            forget(profile, Some(pid));
+        }
+        (None, Some(pid)) => stop_adopted(pid, profile, stop)?,
+        _ => {}
+    }
+    let Some(serving) = browser_pid(profile).filter(|pid| alive(*pid)) else {
+        forget(profile, None);
+        return Ok(());
+    };
+    stop_adopted(serving, profile, stop)
+}
+
+fn stop_adopted(pid: u32, profile: &Path, stop: &dyn Fn(u32, &Path) -> bool) -> Result<()> {
+    if stop(pid, profile) {
+        forget(profile, Some(pid));
+        return Ok(());
+    }
+    *OWNED.lock() = Owned { child: None, pid: Some(pid) };
+    bail!("the browser of the panel's profile did not stop, so it was left running")
+}
+
+fn stop_and_wait(pid: u32, profile: &Path) -> bool {
+    if !ask_to_stop(Os::CURRENT, pid, profile) {
+        return false;
+    }
+    let started = Instant::now();
+    while alive(pid) && started.elapsed() < STOP_WAIT {
+        std::thread::sleep(POLL);
+    }
+    !alive(pid)
+}
+
+fn forget(profile: &Path, stopped: Option<u32>) {
+    drop_record(&profile.join(OWNER), Some(std::process::id()));
+    drop_record(&profile.join(BROWSER_PID), stopped);
+}
+
+fn drop_record(path: &Path, stopped: Option<u32>) {
+    let named = fs::read_to_string(path).ok().and_then(|text| text.trim().parse::<u32>().ok());
+    if named.is_none_or(|named| Some(named) == stopped || !alive(named)) {
+        let _ = fs::remove_file(path);
+    }
 }
 
 fn known_port(profile: &Path) -> Option<u16> {
@@ -248,11 +527,23 @@ fn known_port(profile: &Path) -> Option<u16> {
         .or_else(|| read(PORT_FILE).and_then(|text| text.trim().parse().ok()))
 }
 
-fn running(profile: &Path) -> Option<Endpoint> {
-    if !browser_pid(profile).is_some_and(alive) {
-        return None;
-    }
-    answering(profile)
+fn running(profile: &Path) -> Option<(Endpoint, u32)> {
+    let pid = browser_pid(profile).filter(|pid| alive(*pid))?;
+    answering(profile).map(|endpoint| (endpoint, pid))
+}
+
+#[cfg(target_os = "macos")]
+fn running_exe(pid: u32) -> Option<PathBuf> {
+    let mut buffer = vec![0u8; usize::try_from(libc::PROC_PIDPATHINFO_MAXSIZE).ok()?];
+    let size = u32::try_from(buffer.len()).ok()?;
+    let length = unsafe { libc::proc_pidpath(libc::c_int::try_from(pid).ok()?, buffer.as_mut_ptr().cast(), size) };
+    buffer.truncate(usize::try_from(length).ok().filter(|length| *length > 0)?);
+    String::from_utf8(buffer).ok().map(PathBuf::from)
+}
+
+#[cfg(not(target_os = "macos"))]
+fn running_exe(_pid: u32) -> Option<PathBuf> {
+    None
 }
 
 fn answering(profile: &Path) -> Option<Endpoint> {
@@ -314,6 +605,7 @@ fn launch(exe: &Path, profile: &Path) -> Result<Endpoint> {
     }
     let _ = fs::write(profile.join(OWNER), std::process::id().to_string());
     let pid = child.id();
+    let _ = fs::write(profile.join(BROWSER_PID), pid.to_string());
     *OWNED.lock() = Owned { child: Some(child), pid: Some(pid) };
     wait_for_port(profile, &said)
 }
@@ -391,7 +683,7 @@ fn adopt_if_orphan(profile: &Path) {
     if owner.is_some_and(alive) {
         return;
     }
-    let Some(pid) = browser_pid(profile) else { return };
+    let Some(pid) = browser_pid(profile).filter(|pid| alive(*pid)) else { return };
     let _ = fs::write(profile.join(OWNER), std::process::id().to_string());
     *OWNED.lock() = Owned { child: None, pid: Some(pid) };
 }
@@ -401,10 +693,15 @@ pub(crate) fn lock_pid(target: &str) -> Option<u32> {
 }
 
 fn browser_pid(profile: &Path) -> Option<u32> {
-    match Os::CURRENT {
+    let own = match Os::CURRENT {
         Os::Windows => singleton_window(profile),
-        Os::Mac | Os::Linux => lock_pid(&fs::read_link(profile.join(SINGLETON_LOCK)).ok()?.to_string_lossy()),
-    }
+        Os::Mac | Os::Linux => {
+            let link = fs::read_link(profile.join(SINGLETON_LOCK)).ok();
+            link.and_then(|link| lock_pid(&link.to_string_lossy()))
+        }
+    };
+    let written = fs::read_to_string(profile.join(BROWSER_PID)).ok().and_then(|text| text.trim().parse().ok());
+    own.filter(|pid| alive(*pid)).or(written).or(own)
 }
 
 #[cfg(windows)]
@@ -460,14 +757,22 @@ fn close_through_devtools(port: u16) -> Option<()> {
 pub(crate) fn quit() {
     let owned = std::mem::take(&mut *OWNED.lock());
     let profile = profile();
-    match (owned.child, owned.pid) {
-        (Some(child), Some(pid)) => end(child, pid, &profile),
-        (None, Some(pid)) => {
-            ask_to_stop(Os::CURRENT, pid, &profile);
+    let Some(pid) = owned.pid else { return };
+    stop_and_forget(&profile, pid, QUIT_LOCK_WAIT, || match owned.child {
+        Some(child) => {
+            end(child, pid, &profile);
+            true
         }
-        _ => return,
+        None => stop_and_wait(pid, &profile),
+    });
+}
+
+fn stop_and_forget(profile: &Path, stopped: u32, wait: Duration, stop: impl FnOnce() -> bool) {
+    let alone = lock_within(profile, wait);
+    let gone = stop();
+    if alone.is_some() && gone {
+        forget(profile, Some(stopped));
     }
-    let _ = fs::remove_file(profile.join(OWNER));
 }
 
 fn end(mut child: Child, pid: u32, profile: &Path) {

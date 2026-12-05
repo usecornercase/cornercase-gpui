@@ -2,6 +2,11 @@
 
 Every pull request that changes the app adds a section here for its new version. The section becomes the notes of the GitHub Release and shows up in the window's update dialog, so write it for users.
 
+## 0.1.153
+
+- **The Browser panel leaves your own Chrome alone on a Mac.** It ran Google Chrome itself, hidden, and while it did, Chrome from the Dock or Spotlight opened no window. It now runs Chrome's headless shell, downloaded the first time you open the panel (about 100 MB, kept in `~/Library/Application Support/cornercase-gpui`) and updated by itself. A `chrome-headless-shell` on your `PATH`, Google Chrome for Testing or `CORNERCASE_GPUI_CHROME` is used instead when there is one.
+- If the download fails, the panel uses the browser it finds and says so on its start page, with **Use Chrome's headless shell** to try again.
+
 ## 0.1.152
 
 - **Much less see-through, so the whole window reads as one theme.** Over a bright desktop, a bot's chat and the window's frame turned grey, with dim text and **Send** hard to see, while the sidebar stayed dark. cornercase dark and the themes built on it now draw the window's glass at 92 % and the panes at 97 % (55 % and 65 % before), the light themes at 95 % and 97 % (82 % and 85 %). If you want the glass back, set **Window glass** and **Terminal panes** in Settings › Appearance › Transparency.
