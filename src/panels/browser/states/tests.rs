@@ -73,3 +73,12 @@ fn the_everyday_note_starts_with_why_the_shell_was_not_used() {
     assert!(!broken.contains("leaves yours alone"));
     assert!(note.contains("leaves yours alone"));
 }
+
+#[test]
+fn a_failed_switch_that_did_not_run_is_what_the_callout_shows() {
+    assert_eq!(shown_fallback(Some("the download answered 404"), None), Some("the download answered 404"));
+    let broken = "Chrome's headless shell 158.0.1.2 does not run on this Mac: x";
+    assert_eq!(shown_fallback(Some("the download answered 404"), Some(broken)), Some(broken));
+    assert_eq!(shown_fallback(None, Some(broken)), Some(broken));
+    assert_eq!(shown_fallback(None, None), None);
+}

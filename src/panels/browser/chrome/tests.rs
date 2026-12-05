@@ -314,6 +314,7 @@ fn a_started_browser_is_everyday_unless_pinned_and_kept_only_under_the_shell_fol
         Path::new("/tmp/check/chrome-headless-shell/158.0.1.2/chrome-headless-shell-mac-arm64/chrome-headless-shell");
     let kept = started(Os::Mac, endpoint(), Some(shell), (false, profile));
     assert!(kept.kept);
+    assert!(!started(Os::Mac, endpoint(), Some(shell), (true, profile)).kept);
     assert_eq!(kept.everyday, None);
     assert_eq!(started(Os::Linux, endpoint(), Some(Path::new(CHROME_APP)), (false, profile)).everyday, None);
     assert_eq!(started(Os::Mac, endpoint(), None, (false, profile)).everyday, None);
@@ -322,7 +323,7 @@ fn a_started_browser_is_everyday_unless_pinned_and_kept_only_under_the_shell_fol
 #[test]
 fn the_launch_lock_is_held_by_one_window_at_a_time() {
     let profile = scratch_profile("launch-lock");
-    let first = take_launch_lock(&profile, &|_| {}).expect("the lock");
+    let first = take_launch_lock(&profile, &|_| {}).expect("no error").expect("the lock");
     let second = open_launch_lock(&profile).expect("opens");
     assert!(second.try_lock().is_err());
     drop(first);
@@ -539,11 +540,13 @@ fn a_response_is_read_up_to_its_length_even_on_an_open_connection() {
     assert_eq!(read_response(&mut std::io::Cursor::new(text)).as_deref(), Some("hello"));
 }
 
+const NO_SUCH_PID: &str = "4294967295";
+
 #[test]
 fn stopping_the_profile_s_browser_holds_the_launch_lock_so_a_restart_waits_for_it() {
     let profile = scratch_profile("while-alone");
     let other = open_launch_lock(&profile).expect("opens");
-    let held = while_alone(&profile, || other.try_lock().is_err());
+    let held = while_alone(&profile, || other.try_lock().is_err()).expect("the lock");
     assert!(held);
     assert!(other.try_lock().is_ok());
     let _ = fs::remove_dir_all(&profile);
@@ -552,14 +555,74 @@ fn stopping_the_profile_s_browser_holds_the_launch_lock_so_a_restart_waits_for_i
 #[test]
 fn stopping_a_browser_that_is_gone_still_forgets_the_owner_and_the_pid() {
     let profile = scratch_profile("forget");
-    fs::write(profile.join(OWNER), "1").expect("the owner");
-    fs::write(profile.join(BROWSER_PID), "2").expect("the pid");
+    fs::write(profile.join(OWNER), std::process::id().to_string()).expect("the owner");
+    fs::write(profile.join(BROWSER_PID), NO_SUCH_PID).expect("the pid");
     fs::write(profile.join(PORT_FILE), "9222").expect("the port");
-    stop_profile_browser(&profile);
+    stop_profile_browser(&profile).expect("nothing to stop");
     assert!(!profile.join(OWNER).exists());
     assert!(!profile.join(BROWSER_PID).exists());
     assert!(profile.join(PORT_FILE).exists());
     let _ = fs::remove_dir_all(&profile);
+}
+
+#[test]
+fn the_pid_file_of_a_browser_that_replaced_the_stopped_one_is_kept() {
+    let profile = scratch_profile("replaced");
+    fs::write(profile.join(BROWSER_PID), std::process::id().to_string()).expect("the new browser's pid");
+    forget(&profile, Some(u32::MAX));
+    assert!(profile.join(BROWSER_PID).exists());
+    forget(&profile, Some(std::process::id()));
+    assert!(!profile.join(BROWSER_PID).exists());
+    let _ = fs::remove_dir_all(&profile);
+}
+
+#[test]
+fn a_launch_lock_that_cannot_be_taken_stops_the_start_instead_of_going_on_without_it() {
+    let profile = scratch_profile("no-lock").join("missing");
+    assert!(take_launch_lock(&profile, &|_| {}).is_err());
+    assert!(while_alone(&profile, || ()).is_err());
+}
+
+fn kept_shell(root: &Path, version: &str) -> PathBuf {
+    let platform = shell::platform(Os::Mac, std::env::consts::ARCH).expect("a Mac architecture");
+    let program = shell::binary(root, version, platform);
+    fs::create_dir_all(program.parent().expect("its folder")).expect("folders");
+    fs::write(&program, b"").expect("a program");
+    program
+}
+
+#[test]
+fn a_shell_swept_by_another_window_is_replaced_by_the_newest_one_kept() {
+    let profile = scratch_profile("reselect").join("browser");
+    let root = shell::root(&profile);
+    let gone = Chosen { exe: shell::binary(&root, "157.0.1.1", "mac-arm64"), profile: profile.clone() };
+    let newer = kept_shell(&root, "158.0.2.1");
+    let picked = reselect(Os::Mac, false, Some(gone), &profile, || None).expect("a browser");
+    assert_eq!(picked.exe, newer);
+    let _ = fs::remove_dir_all(root.parent().expect("the folder"));
+}
+
+#[test]
+fn a_kept_shell_wins_over_a_chrome_for_testing_cached_before_it_was_there() {
+    let profile = scratch_profile("reselect-testing").join("browser");
+    let root = shell::root(&profile);
+    let testing = scratch_profile("reselect-testing-app").join("Chrome");
+    fs::write(&testing, b"").expect("a program");
+    let cached = Chosen { exe: testing.clone(), profile: profile.clone() };
+    let shell = kept_shell(&root, "158.0.2.1");
+    assert_eq!(reselect(Os::Mac, false, Some(cached.clone()), &profile, || None).map(|c| c.exe), Some(shell));
+    assert_eq!(reselect(Os::Mac, true, Some(cached), &profile, || None).map(|c| c.exe), Some(testing));
+    let _ = fs::remove_dir_all(root.parent().expect("the folder"));
+}
+
+#[test]
+fn a_cached_browser_that_is_gone_is_looked_for_again() {
+    let profile = scratch_profile("reselect-linux").join("browser");
+    let gone = Chosen { exe: PathBuf::from("/nowhere/chromium"), profile: profile.clone() };
+    let found = reselect(Os::Linux, false, Some(gone), &profile, || Some(PathBuf::from("/elsewhere/chrome")));
+    assert_eq!(found.map(|c| c.exe), Some(PathBuf::from("/elsewhere/chrome")));
+    assert!(reselect(Os::Linux, false, None, &profile, || None).is_none());
+    let _ = fs::remove_dir_all(profile.parent().expect("the folder"));
 }
 
 #[test]
@@ -569,7 +632,7 @@ fn a_window_that_finds_the_lock_free_does_not_say_it_waits() {
     let profile = scratch_profile("not-waiting");
     let told = Cell::new(false);
     let lock = take_launch_lock(&profile, &|step| told.set(matches!(step, Step::Waiting)));
-    assert!(lock.is_some());
+    assert!(lock.expect("no error").is_some());
     assert!(!told.get());
     let _ = fs::remove_dir_all(&profile);
 }

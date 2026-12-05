@@ -136,7 +136,7 @@ fn own_shell(os: Os, root: &Path) -> Option<PathBuf> {
     if os != Os::Mac {
         return None;
     }
-    let kept = shell::here().and_then(|platform| shell::kept(root, platform));
+    let kept = shell::platform(os, std::env::consts::ARCH).and_then(|platform| shell::kept(root, platform));
     kept.map(|(_, path)| path).or_else(|| desktop::on_path(SHELL_PROGRAM))
 }
 
@@ -296,10 +296,11 @@ pub(crate) fn active_port(text: &str) -> Option<Endpoint> {
 
 pub(crate) fn attach_or_launch(step: &dyn Fn(Step)) -> Result<Started> {
     let pinned = pinned();
-    let chosen = chosen_in(&CHOSEN, (Os::CURRENT, pinned), find);
     let profile = profile();
+    let cached = chosen_in(&CHOSEN, (Os::CURRENT, pinned), find);
+    let chosen = reselect(Os::CURRENT, pinned, cached, &profile, find);
     fs::create_dir_all(&profile).with_context(|| format!("could not make {}", profile.display()))?;
-    let _one_at_a_time = take_launch_lock(&profile, step);
+    let _one_at_a_time = take_launch_lock(&profile, step)?;
     if let Some((endpoint, pid)) = running(&profile) {
         adopt_if_orphan(&profile);
         let exe = running_exe(pid).or_else(|| chosen.map(|c| c.exe));
@@ -321,22 +322,38 @@ fn open_launch_lock(profile: &Path) -> std::io::Result<fs::File> {
     fs::OpenOptions::new().create(true).truncate(false).read(true).write(true).open(profile.join(LAUNCH_LOCK))
 }
 
-fn take_launch_lock(profile: &Path, step: &dyn Fn(Step)) -> Option<fs::File> {
-    let file = open_launch_lock(profile).ok()?;
-    match file.try_lock() {
-        Ok(()) => {}
+fn take_launch_lock(profile: &Path, step: &dyn Fn(Step)) -> Result<Option<fs::File>> {
+    let file = open_launch_lock(profile).context("could not open the browser's launch lock")?;
+    let locked = match file.try_lock() {
+        Ok(()) => Ok(()),
         Err(fs::TryLockError::WouldBlock) => {
             step(Step::Waiting);
-            file.lock().ok()?;
+            file.lock()
         }
-        Err(fs::TryLockError::Error(_)) => return None,
+        Err(fs::TryLockError::Error(e)) => Err(e),
+    };
+    match locked {
+        Ok(()) => Ok(Some(file)),
+        Err(e) if e.kind() == std::io::ErrorKind::Unsupported => Ok(None),
+        Err(e) => Err(e).context("could not take the browser's launch lock"),
     }
-    Some(file)
 }
 
-fn while_alone<T>(profile: &Path, then: impl FnOnce() -> T) -> T {
-    let _alone = take_launch_lock(profile, &|_| {});
-    then()
+fn while_alone<T>(profile: &Path, then: impl FnOnce() -> T) -> Result<T> {
+    let _alone = take_launch_lock(profile, &|_| {})?;
+    Ok(then())
+}
+
+fn reselect(
+    os: Os,
+    pinned: bool,
+    chosen: Option<Chosen>,
+    profile: &Path,
+    look: impl FnOnce() -> Option<PathBuf>,
+) -> Option<Chosen> {
+    let own = |exe: PathBuf| Chosen { exe, profile: profile.to_path_buf() };
+    let shell = if pinned { None } else { own_shell(os, &shell::root(profile)) };
+    shell.map(own).or_else(|| chosen.filter(|c| c.exe.is_file())).or_else(|| look().map(own))
 }
 
 fn clear_stale_lock(exe: &Path, profile: &Path) {
@@ -352,7 +369,7 @@ fn with_fallback(mut started: Started) -> Started {
 
 fn started(os: Os, endpoint: Endpoint, exe: Option<&Path>, (pinned, profile): (bool, &Path)) -> Started {
     let everyday = exe.filter(|_| !pinned).and_then(|exe| everyday_name(os, exe));
-    let kept = exe.is_some_and(|exe| exe.starts_with(shell::root(profile)));
+    let kept = !pinned && exe.is_some_and(|exe| exe.starts_with(shell::root(profile)));
     Started { endpoint, everyday: everyday.map(str::to_string), kept, fallback: None }
 }
 
@@ -404,39 +421,60 @@ pub(crate) fn switch_to_shell() -> Result<()> {
     let platform = shell::here().context("Chrome's headless shell is only used on a Mac")?;
     retry_download();
     if shell::kept(&root, platform).is_none() {
-        download_shell(&|_| {}, &profile)?;
+        download_shell(&|_| {}, &profile).map_err(|e| anyhow::anyhow!(shell::failure(&format!("{e:#}"))))?;
     }
-    while_alone(&profile, || stop_profile_browser(&profile));
-    Ok(())
+    while_alone(&profile, || stop_profile_browser(&profile))?
 }
 
-fn stop_profile_browser(profile: &Path) {
+fn stop_profile_browser(profile: &Path) -> Result<()> {
     let owned = std::mem::take(&mut *OWNED.lock());
     match (owned.child, owned.pid) {
-        (Some(child), Some(pid)) => end(child, pid, profile),
-        (None, Some(pid)) => stop_and_wait(pid, profile),
+        (Some(child), Some(pid)) => {
+            end(child, pid, profile);
+            forget(profile, Some(pid));
+            Ok(())
+        }
+        (None, Some(pid)) => stop_adopted(pid, profile),
         _ => {
-            if let Some(pid) = browser_pid(profile).filter(|pid| alive(*pid)) {
-                stop_and_wait(pid, profile);
-            }
+            let Some(pid) = browser_pid(profile).filter(|pid| alive(*pid)) else {
+                forget(profile, None);
+                return Ok(());
+            };
+            stop_adopted(pid, profile)
         }
     }
-    forget(profile);
 }
 
-fn stop_and_wait(pid: u32, profile: &Path) {
+fn stop_adopted(pid: u32, profile: &Path) -> Result<()> {
+    if stop_and_wait(pid, profile) {
+        forget(profile, Some(pid));
+        return Ok(());
+    }
+    *OWNED.lock() = Owned { child: None, pid: Some(pid) };
+    bail!("the browser of the panel's profile did not stop, so it was left running")
+}
+
+fn stop_and_wait(pid: u32, profile: &Path) -> bool {
     if !ask_to_stop(Os::CURRENT, pid, profile) {
-        return;
+        return false;
     }
     let started = Instant::now();
     while alive(pid) && started.elapsed() < STOP_WAIT {
         std::thread::sleep(POLL);
     }
+    !alive(pid)
 }
 
-fn forget(profile: &Path) {
-    let _ = fs::remove_file(profile.join(OWNER));
-    let _ = fs::remove_file(profile.join(BROWSER_PID));
+fn forget(profile: &Path, stopped: Option<u32>) {
+    drop_record(&profile.join(OWNER), Some(std::process::id()));
+    drop_record(&profile.join(BROWSER_PID), stopped);
+}
+
+fn drop_record(path: &Path, stopped: Option<u32>) {
+    let named = fs::read_to_string(path).ok().and_then(|text| text.trim().parse::<u32>().ok());
+    if named.is_none_or(|named| Some(named) == stopped || !alive(named)) {
+        let _ = fs::remove_file(path);
+    }
 }
 
 fn known_port(profile: &Path) -> Option<u16> {
@@ -676,6 +714,7 @@ fn close_through_devtools(port: u16) -> Option<()> {
 pub(crate) fn quit() {
     let owned = std::mem::take(&mut *OWNED.lock());
     let profile = profile();
+    let stopped = owned.pid;
     match (owned.child, owned.pid) {
         (Some(child), Some(pid)) => end(child, pid, &profile),
         (None, Some(pid)) => {
@@ -683,7 +722,7 @@ pub(crate) fn quit() {
         }
         _ => return,
     }
-    forget(&profile);
+    forget(&profile, stopped);
 }
 
 fn end(mut child: Child, pid: u32, profile: &Path) {

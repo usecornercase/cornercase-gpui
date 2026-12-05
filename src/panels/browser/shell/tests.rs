@@ -161,3 +161,18 @@ fn a_download_counts_only_when_its_program_prints_its_version() {
     assert!(!printed(&said, "157.0.1.1"));
     assert!(!printed(&[], "158.0.8127.107"));
 }
+
+#[test]
+fn both_mac_architectures_of_a_version_can_be_kept_side_by_side() {
+    let root = scratch("both");
+    install_fake(&root, "158.0.1.2", "mac-x64");
+    let unpacked = root.join(".unpack-1");
+    let program = unpacked.join("chrome-headless-shell-mac-arm64/chrome-headless-shell");
+    fs::create_dir_all(program.parent().expect("its folder")).expect("folders");
+    fs::write(&program, b"").expect("a program");
+    let placed = place(&root, "mac-arm64", "158.0.1.2", &unpacked).expect("placed");
+    assert_eq!(placed, binary(&root, "158.0.1.2", "mac-arm64"));
+    assert!(placed.is_file());
+    assert!(binary(&root, "158.0.1.2", "mac-x64").is_file());
+    let _ = fs::remove_dir_all(&root);
+}

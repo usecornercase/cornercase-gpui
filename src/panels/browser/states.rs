@@ -33,6 +33,10 @@ pub(crate) fn shell_trouble(why: &str) -> Option<(Trouble, &str)> {
     Some((trouble, sentence)).filter(|(_, sentence)| sentence.starts_with("Chrome's headless shell"))
 }
 
+pub(crate) fn shown_fallback<'a>(fallback: Option<&'a str>, failed_switch: Option<&'a str>) -> Option<&'a str> {
+    failed_switch.or(fallback)
+}
+
 pub(crate) fn everyday_note(name: &str, fallback: Option<&str>) -> String {
     let head = format!("While this panel runs {name}, {name} in the Dock or Spotlight opens no window.");
     let broken = fallback.is_some_and(shell::unusable_text);
@@ -119,7 +123,7 @@ impl Browser {
     pub(super) fn everyday_line(&self, cx: &mut Context<Self>) -> Option<Div> {
         let Status::Ready(engine) = &self.status else { return None };
         let name = engine.everyday.as_deref()?;
-        let fallback = engine.fallback.as_deref();
+        let fallback = shown_fallback(engine.fallback.as_deref(), self.unusable());
         let button = if fallback.is_some_and(shell::unusable_text) {
             None
         } else if Store::get(cx).read(cx).busy(shell_ui::JOB) {

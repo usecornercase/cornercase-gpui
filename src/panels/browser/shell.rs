@@ -195,7 +195,9 @@ fn runs(program: &Path, version: &str) -> Result<()> {
 
 fn place(root: &Path, platform: &str, version: &str, unpacked: &Path) -> Result<PathBuf> {
     let at = binary(root, version, platform);
-    match fs::rename(unpacked, root.join(version)) {
+    let folder = format!("{PROGRAM}-{platform}");
+    fs::create_dir_all(root.join(version)).context("could not make the version's folder")?;
+    match fs::rename(unpacked.join(&folder), root.join(version).join(&folder)) {
         Ok(()) => Ok(at),
         Err(_) if at.is_file() => Ok(at),
         Err(e) => Err(e).context("could not put the downloaded browser in place"),

@@ -1,4 +1,4 @@
-use gpui::Context;
+use gpui::{Context, Entity};
 
 use super::shell::{self, Release, Step};
 use super::states::Starting;
@@ -13,6 +13,7 @@ pub(super) struct Upkeep {
     checked: bool,
     told: bool,
     switching: bool,
+    unusable: Option<String>,
 }
 
 #[derive(Default)]
@@ -20,7 +21,7 @@ enum Fetch {
     #[default]
     Idle,
     Waiting,
-    Downloading(String, u64),
+    Downloading(String, Entity<Store>, u64),
 }
 
 pub(crate) fn fallback_toast(why: &str, name: &str) -> String {
@@ -40,21 +41,22 @@ impl Browser {
         };
         self.shell_fetched(cx);
         let busy = Busy::new(JOB, "Downloading Chrome's headless shell…");
-        let job = Store::get(cx).update(cx, |s, cx| s.start_job(busy, cx));
-        self.shell.fetching = Fetch::Downloading(version.clone(), job);
+        let store = Store::get(cx);
+        let job = store.update(cx, |s, cx| s.start_job(busy, cx));
+        self.shell.fetching = Fetch::Downloading(version.clone(), store, job);
     }
 
     pub(super) fn starting_state(&self) -> Starting<'_> {
         match &self.shell.fetching {
-            Fetch::Downloading(version, _) => Starting::Downloading(version),
+            Fetch::Downloading(version, ..) => Starting::Downloading(version),
             Fetch::Waiting => Starting::Waiting,
             Fetch::Idle => Starting::Plain,
         }
     }
 
     fn shell_fetched(&mut self, cx: &mut Context<Self>) {
-        if let Fetch::Downloading(_, job) = std::mem::take(&mut self.shell.fetching) {
-            Store::get(cx).update(cx, |s, cx| s.end_job(job, cx));
+        if let Fetch::Downloading(_, store, job) = std::mem::take(&mut self.shell.fetching) {
+            store.update(cx, |s, cx| s.end_job(job, cx));
         }
     }
 
@@ -92,20 +94,25 @@ impl Browser {
 
     fn update_shell(root: std::path::PathBuf, platform: &'static str, release: Release, cx: &mut Context<Self>) {
         let busy = Busy::new(JOB, "Updating Chrome's headless shell…");
-        let job = Store::get(cx).update(cx, |s, cx| s.start_job(busy, cx));
+        let store = Store::get(cx);
+        let job = store.update(cx, |s, cx| s.start_job(busy, cx));
         cx.spawn(async move |this, cx| {
             let done = cx.background_executor().spawn(async move { shell::install(&root, platform, &release) }).await;
             let failed = done.err().map(|e| format!("Chrome's headless shell could not be updated: {e:#}"));
-            let _ = this.update(cx, |_, cx| Self::job_done(job, failed, cx));
+            let _ = this.update(cx, |_, cx| Self::job_done(&store, job, failed, cx));
         })
         .detach();
     }
 
-    fn job_done(job: u64, failed: Option<String>, cx: &mut Context<Self>) {
-        Store::get(cx).update(cx, |s, cx| s.end_job(job, cx));
+    fn job_done(store: &Entity<Store>, job: u64, failed: Option<String>, cx: &mut Context<Self>) {
+        store.update(cx, |s, cx| s.end_job(job, cx));
         if let Some(why) = failed {
             say(why, cx);
         }
+    }
+
+    pub(super) fn unusable(&self) -> Option<&str> {
+        self.shell.unusable.as_deref()
     }
 
     pub(super) fn switching(&mut self) -> bool {
@@ -115,13 +122,15 @@ impl Browser {
     pub(super) fn use_shell(&mut self, cx: &mut Context<Self>) {
         self.shell.switching = true;
         let busy = Busy::new(JOB, "Switching the Browser panel to Chrome's headless shell…");
-        let job = Store::get(cx).update(cx, |s, cx| s.start_job(busy, cx));
+        let store = Store::get(cx);
+        let job = store.update(cx, |s, cx| s.start_job(busy, cx));
         cx.spawn(async move |this, cx| {
             let done = cx.background_executor().spawn(async { chrome::switch_to_shell() }).await;
-            let failed = done.err().map(|e| shell::failure(&format!("{e:#}")));
+            let failed = done.err().map(|e| format!("{e:#}"));
             let _ = this.update(cx, |this, cx| {
                 this.shell.switching &= failed.is_none();
-                Self::job_done(job, failed, cx);
+                this.shell.unusable = failed.clone().filter(|why| shell::unusable_text(why));
+                Self::job_done(&store, job, failed, cx);
             });
         })
         .detach();
