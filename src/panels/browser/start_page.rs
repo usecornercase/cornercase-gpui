@@ -83,6 +83,7 @@ impl Browser {
                 .child(ui::emblem(Icon::Globe))
                 .child(div().text_color(colours::soft()).child("Nothing open in this workspace"))
                 .child(ui::dim(HINT))
+                .children(self.everyday_line(cx))
                 .child(self.servers(cx)),
         )
     }

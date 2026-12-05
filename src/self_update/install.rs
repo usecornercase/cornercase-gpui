@@ -8,7 +8,8 @@ use anyhow::{Context as _, Result, bail};
 use super::bundle;
 use super::fetch::{self, ARCHIVE_LIMIT};
 use super::release::{self, Asset, Latest};
-use crate::platform::{self, Os, probe::lines_within};
+use crate::platform::probe::{lines_within, run_tool};
+use crate::platform::{self, Os};
 
 const VERSION_WAIT: Duration = Duration::from_secs(5);
 const OLD_COPIES: u32 = 100;
@@ -139,16 +140,6 @@ pub(crate) fn unpack_command(os: Os, windows: Option<&Path>, archive: &Path, int
 fn unpack(os: Os, archive: &Path, into: &Path) -> Result<()> {
     let (program, args) = unpack_command(os, crate::desktop::windows_folder().as_deref(), archive, into);
     run_tool(&program, &args, "tar could not unpack the download")
-}
-
-pub(super) fn run_tool(program: &Path, args: &[OsString], failed: &str) -> Result<()> {
-    let name = program.file_name().unwrap_or(program.as_os_str()).to_string_lossy();
-    let out = platform::command(program).args(args).output().with_context(|| format!("could not run {name}"))?;
-    if out.status.success() {
-        return Ok(());
-    }
-    let said = String::from_utf8_lossy(&out.stderr);
-    bail!("{failed}: {}", said.trim().lines().last().unwrap_or("it failed"))
 }
 
 pub(crate) fn find_binary(dir: &Path, name: &str) -> Option<PathBuf> {
