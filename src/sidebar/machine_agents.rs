@@ -5,9 +5,10 @@ use gpui::{
 
 use super::look::Look;
 use super::machine_rows::{DOWN_OPACITY, machine_tag, pick_on_click, row_end, status_of};
-use super::rows::{End, chevron, hover_button, hover_listener};
+use super::rows::{End, chevron, hover_button, hover_listener, room};
 use super::workspace::{agent_details, agent_text};
 use crate::app::Root;
+use crate::model::machines::HereTag;
 use crate::model::{MachinePlace, ThereAgent, ThereRow};
 use crate::theme::colours;
 use crate::ui;
@@ -65,6 +66,24 @@ fn fit_tags(width: f32, attention: bool, hidden: usize, machine: &str) -> Fit {
     let machine = take(true, TAG_ICON + chars_wide(machine.chars().count().min(TAG_LEAST_CHARS)));
     let hidden = take(machine && hidden > 0, chars_wide(1 + hidden.to_string().len()));
     Fit { attention, hidden, machine }
+}
+
+fn end_fit(card: f32, depth: usize, attention: bool, hidden: usize, name: &str) -> Fit {
+    fit_tags(card - EDGES - indent(depth), attention, hidden, name)
+}
+
+pub(super) fn local_figures(tag: Option<&HereTag>, card: f32, depth: usize, folded_children: usize) -> (bool, bool) {
+    let Some(tag) = tag else { return (folded_children > 0, false) };
+    let fit = end_fit(card, depth, false, folded_children, &tag.name);
+    (fit.hidden, fit.machine)
+}
+
+fn hover_cap(card: f32, depth: usize, buttons: u8) -> f32 {
+    ((card - EDGES - indent(depth)) / 2. - room(buttons)).max(0.)
+}
+
+pub(super) fn tagged_end(end: End, hovered: bool, card: f32, depth: usize) -> Div {
+    row_end(end, hovered).when(hovered, |d| d.max_w(px(hover_cap(card, depth, end.buttons))))
 }
 
 fn there_line(row: &ThereRow<'_>, place: Option<String>, look: &Look, now: i64) -> String {
@@ -162,7 +181,7 @@ impl Root {
         let seen = row.agent.seen;
         let attention = row.attention();
         let hidden = row.hidden.len();
-        let fit = fit_tags(card - EDGES - indent(row.depth), attention.is_some(), hidden, &seen.name);
+        let fit = end_fit(card, row.depth, attention.is_some(), hidden, &seen.name);
         let end = End { gap: GAP, buttons: u8::from(row.children > 0), figures: fit.any() };
         let hovered = self.row_hovered(gid);
         row_end(end, hovered)

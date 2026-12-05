@@ -104,3 +104,47 @@ fn a_row_with_no_room_says_nothing_rather_than_running_over_the_place() {
 fn a_long_machine_name_needs_no_more_room_than_a_short_one_since_it_is_cut() {
     assert_eq!(fit_tags(234., true, 3, "a-very-long-machine-name"), fit_tags(234., true, 3, "lab"));
 }
+
+fn tag() -> HereTag {
+    HereTag { icon: crate::model::machines::MachineIcon::Laptop, name: "mac".into() }
+}
+
+#[test]
+fn a_local_row_without_this_computer_s_tag_keeps_its_count_as_before() {
+    assert_eq!(local_figures(None, 100., 0, 3), (true, false));
+    assert_eq!(local_figures(None, 100., 0, 0), (false, false));
+}
+
+#[test]
+fn a_wide_local_row_shows_its_count_and_this_computer_s_tag() {
+    assert_eq!(local_figures(Some(&tag()), 360., 0, 3), (true, true));
+}
+
+#[test]
+fn a_local_row_with_nothing_folded_has_only_the_tag() {
+    assert_eq!(local_figures(Some(&tag()), 360., 0, 0), (false, true));
+}
+
+#[test]
+fn a_narrower_local_row_drops_the_count_before_the_tag() {
+    assert_eq!(local_figures(Some(&tag()), 122., 0, 3), (false, true));
+}
+
+#[test]
+fn a_deeper_local_row_has_less_room_for_the_tag() {
+    assert_eq!(local_figures(Some(&tag()), 122., 3, 3), (false, false));
+}
+
+#[test]
+fn a_hovered_local_row_keeps_half_of_its_width_for_the_text() {
+    let row = 200. - EDGES;
+    assert_eq!(hover_cap(200., 0, 2) + room(2), row / 2.);
+    assert!(hover_cap(200., 0, 2) > 0.);
+}
+
+#[test]
+fn a_hovered_local_row_with_no_room_gives_the_buttons_everything() {
+    assert_eq!(hover_cap(60., 0, 2), 0.);
+    assert!(hover_cap(256., 0, 2) > hover_cap(200., 0, 2));
+    assert!(hover_cap(256., 3, 2) < hover_cap(256., 0, 2));
+}

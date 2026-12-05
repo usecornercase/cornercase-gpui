@@ -6,7 +6,7 @@ use serde_json::Value;
 
 use crate::cli::{self, Older, Remote, Target, Version};
 use crate::desktop;
-use crate::model::machines::{LinkState, Machine, MachineIcon, NextTry};
+use crate::model::machines::{HereRead, LinkState, Machine, MachineIcon, NextTry};
 use crate::model::{Aim, MachinePlace, MachineSeen};
 use crate::panels::PanelKind;
 use crate::platform::{Os, paths};
@@ -247,6 +247,7 @@ pub(super) struct ThereState {
     pub(super) older: HashMap<String, KeptOlder>,
     pub(super) checks: HashMap<String, Check>,
     pub(super) bots: BotsThere,
+    pub(super) here: HereRead,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]

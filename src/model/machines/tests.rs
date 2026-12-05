@@ -25,7 +25,7 @@ fn never_seen_trying_at(seconds_from_now: i64) -> Machine {
 #[test]
 fn the_list_of_machines_reads_here_and_each_link() {
     let list = parse_list(fixture!("machines/list.json")).expect("parses");
-    assert_eq!(list.here, Here { icon: MachineIcon::Laptop, version: "0.13.1".into() });
+    assert_eq!(list.here, Here { icon: MachineIcon::Laptop, name: None, version: "0.13.1".into() });
     assert_eq!(list.machines.len(), 2);
     let vps = &list.machines[0];
     assert_eq!(vps.name, "vps");
@@ -239,4 +239,125 @@ fn a_row_with_nothing_to_count_needs_no_timer() {
     assert!(!machine(LinkState::Linked).counts(now()));
     assert!(!machine(LinkState::Older).counts(now()));
     assert!(!machine(LinkState::Connecting).counts(now()));
+}
+
+fn named(name: Option<&str>) -> HereRead {
+    let mut read = HereRead::default();
+    read.take(Here { icon: MachineIcon::Laptop, name: name.map(str::to_string), version: String::new() });
+    read
+}
+
+#[test]
+fn a_newer_server_names_this_computer_in_the_list() {
+    let list = parse_list(fixture!("machines/list-named.json")).expect("parses");
+    assert_eq!(list.here.name.as_deref(), Some("mac"));
+    assert_eq!(list.machines[2].shown, Some(false));
+    assert_eq!(list.machines[0].shown, None);
+}
+
+#[test]
+fn this_computer_is_tagged_while_a_machine_is_shown() {
+    let tag = named(Some("mac")).tag(&[machine(LinkState::Linked)]);
+    assert_eq!(tag, Some(HereTag { icon: MachineIcon::Laptop, name: "mac".into() }));
+}
+
+#[test]
+fn an_unreachable_machine_still_counts_as_shown() {
+    assert!(named(Some("mac")).tag(&[machine(LinkState::Unreachable)]).is_some());
+}
+
+#[test]
+fn no_tag_without_a_machine() {
+    assert_eq!(named(Some("mac")).tag(&[]), None);
+}
+
+#[test]
+fn a_hidden_machine_or_one_with_a_problem_does_not_count() {
+    let hidden = Machine { shown: Some(false), ..machine(LinkState::Linked) };
+    let broken = Machine { problem: Some("no destination".into()), ..machine(LinkState::Linked) };
+    assert_eq!(named(Some("mac")).tag(std::slice::from_ref(&hidden)), None);
+    assert_eq!(named(Some("mac")).tag(std::slice::from_ref(&broken)), None);
+    assert_eq!(named(Some("mac")).tag(&[hidden, broken]), None);
+}
+
+#[test]
+fn one_shown_machine_is_enough_among_hidden_ones() {
+    let hidden = Machine { shown: Some(false), ..machine(LinkState::Linked) };
+    assert!(named(Some("mac")).tag(&[hidden, machine(LinkState::Linked)]).is_some());
+}
+
+#[test]
+fn no_tag_when_the_server_does_not_name_this_computer() {
+    let machines = [machine(LinkState::Linked)];
+    assert_eq!(named(None).tag(&machines), None);
+    assert_eq!(named(Some("  ")).tag(&machines), None);
+    assert_eq!(HereRead::default().tag(&machines), None);
+}
+
+#[test]
+fn the_name_is_asked_once_per_boot_and_settings_revision() {
+    let mut read = HereRead::default();
+    assert!(read.wanted("b1", 3));
+    let since = read.ask("b1", 3);
+    assert!(!read.wanted("b1", 4));
+    read.heard(since, Some(Here::default()));
+    assert!(!read.wanted("b1", 3));
+    assert!(read.wanted("b1", 4));
+    assert!(read.wanted("b2", 3));
+}
+
+#[test]
+fn a_failed_read_keeps_the_last_name_and_does_not_ask_again() {
+    let mut read = named(Some("mac"));
+    let since = read.ask("b1", 3);
+    assert!(!read.heard(since, None));
+    assert!(!read.wanted("b1", 3));
+    assert!(read.tag(&[machine(LinkState::Linked)]).is_some());
+}
+
+#[test]
+fn hearing_the_same_name_again_changes_nothing() {
+    let mut read = named(Some("mac"));
+    let same = Here { icon: MachineIcon::Laptop, name: Some("mac".into()), version: String::new() };
+    let since = read.ask("b1", 3);
+    assert!(!read.heard(since, Some(same)));
+    let renamed = Here { icon: MachineIcon::Laptop, name: Some("studio".into()), version: String::new() };
+    assert!(read.heard(since, Some(renamed)));
+}
+
+#[test]
+fn the_sheet_s_list_does_not_end_the_read_in_flight() {
+    let mut read = HereRead::default();
+    let since = read.ask("b1", 3);
+    read.take(Here { icon: MachineIcon::Laptop, name: Some("mac".into()), version: String::new() });
+    assert!(!read.wanted("b1", 4));
+    read.heard(since, None);
+    assert!(read.wanted("b1", 4));
+}
+
+fn here_named(name: &str) -> Here {
+    Here { icon: MachineIcon::Laptop, name: Some(name.into()), version: String::new() }
+}
+
+fn tagged_name(read: &HereRead) -> Option<String> {
+    read.tag(&[machine(LinkState::Linked)]).map(|tag| tag.name)
+}
+
+#[test]
+fn an_older_read_does_not_undo_the_name_the_sheet_gave() {
+    let mut read = HereRead::default();
+    let since = read.ask("b1", 3);
+    read.take(here_named("studio"));
+    assert!(!read.heard(since, Some(here_named("mac"))));
+    assert_eq!(tagged_name(&read).as_deref(), Some("studio"));
+    assert!(read.wanted("b1", 4));
+}
+
+#[test]
+fn a_read_asked_after_the_sheet_gave_its_name_is_taken() {
+    let mut read = HereRead::default();
+    read.take(here_named("mac"));
+    let since = read.ask("b1", 3);
+    assert!(read.heard(since, Some(here_named("studio"))));
+    assert_eq!(tagged_name(&read).as_deref(), Some("studio"));
 }
