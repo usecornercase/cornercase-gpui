@@ -116,21 +116,43 @@ fn a_snap_keeps_its_profile_where_its_confinement_lets_it_write() {
     assert_eq!(profile, Path::new("/home/me/snap/chromium/common/cornercase-gpui-browser"));
 }
 
+const CHROME_APP: &str = "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome";
+
 #[test]
 fn the_browser_and_its_profile_are_chosen_once_one_is_found() {
     use std::cell::Cell;
 
     let cell = OnceLock::new();
-    assert!(chosen_in(&cell, || None).is_none());
-    let found = chosen_in(&cell, || Some(PathBuf::from("/nowhere/chromium"))).expect("a browser");
+    let linux = (Os::Linux, false);
+    assert!(chosen_in(&cell, linux, || None).is_none());
+    let found = chosen_in(&cell, linux, || Some(PathBuf::from("/nowhere/chromium"))).expect("a browser");
     assert_eq!(found.exe, Path::new("/nowhere/chromium"));
     let looked = Cell::new(false);
-    let kept = chosen_in(&cell, || {
+    let kept = chosen_in(&cell, linux, || {
         looked.set(true);
         Some(PathBuf::from("/elsewhere/chrome"))
     });
-    assert_eq!(kept.map(|chosen| chosen.exe.as_path()), Some(Path::new("/nowhere/chromium")));
+    assert_eq!(kept.map(|chosen| chosen.exe), Some(PathBuf::from("/nowhere/chromium")));
     assert!(!looked.get());
+}
+
+#[test]
+fn an_everyday_browser_is_not_kept_as_the_choice_so_a_shell_found_later_wins() {
+    let cell = OnceLock::new();
+    let first = chosen_in(&cell, (Os::Mac, false), || Some(PathBuf::from(CHROME_APP))).expect("a browser");
+    assert_eq!(first.exe, Path::new(CHROME_APP));
+    assert!(cell.get().is_none());
+    let shell = PathBuf::from("/s/158.0.1.2/chrome-headless-shell-mac-arm64/chrome-headless-shell");
+    let later = chosen_in(&cell, (Os::Mac, false), || Some(shell.clone())).expect("the shell");
+    assert_eq!(later.exe, shell);
+    assert_eq!(cell.get().map(|chosen| chosen.exe.clone()), Some(shell));
+}
+
+#[test]
+fn a_browser_the_person_pinned_is_kept_even_when_it_is_an_everyday_one() {
+    let cell = OnceLock::new();
+    assert!(chosen_in(&cell, (Os::Mac, true), || Some(PathBuf::from(CHROME_APP))).is_some());
+    assert_eq!(cell.get().map(|chosen| chosen.exe.clone()), Some(PathBuf::from(CHROME_APP)));
 }
 
 #[test]
@@ -150,8 +172,175 @@ fn the_singleton_lock_names_the_browser_pid() {
 #[test]
 fn on_a_mac_chrome_is_looked_for_in_both_applications_folders() {
     let found = candidates(Os::Mac, Path::new("/Users/me"), &|_| None);
-    assert!(found.contains(&PathBuf::from("/Applications/Google Chrome.app/Contents/MacOS/Google Chrome")));
+    assert!(found.contains(&PathBuf::from(CHROME_APP)));
     assert!(found.contains(&PathBuf::from("/Users/me/Applications/Chromium.app/Contents/MacOS/Chromium")));
+}
+
+#[test]
+fn on_a_mac_chrome_for_testing_comes_before_chromium_and_chromium_before_google_chrome() {
+    let found = candidates(Os::Mac, Path::new("/Users/me"), &|_| None);
+    let at = |app: &str| {
+        let path = format!("/Applications/{app}.app/Contents/MacOS/{app}");
+        found.iter().position(|p| p == Path::new(&path)).expect("looked for")
+    };
+    assert!(at("Google Chrome for Testing") < at("Chromium"));
+    assert!(at("Chromium") < at("Google Chrome"));
+    assert!(at("Google Chrome") < at("Microsoft Edge"));
+    let user =
+        PathBuf::from("/Users/me/Applications/Google Chrome for Testing.app/Contents/MacOS/Google Chrome for Testing");
+    assert!(found.contains(&user));
+}
+
+#[test]
+fn on_a_mac_a_kept_headless_shell_comes_before_any_application() {
+    let shell = PathBuf::from("/s/158.0.1.2/chrome-headless-shell-mac-arm64/chrome-headless-shell");
+    let apps = [PathBuf::from(CHROME_APP)];
+    let there = |_: &Path| true;
+    let on_path = || Some(PathBuf::from("/usr/local/bin/chrome"));
+    assert_eq!(pick(Some(shell.clone()), &apps, &there, &on_path), Some(shell));
+    assert_eq!(pick(None, &apps, &there, &on_path), Some(PathBuf::from(CHROME_APP)));
+    assert_eq!(pick(None, &apps, &|_| false, &on_path), Some(PathBuf::from("/usr/local/bin/chrome")));
+    assert_eq!(pick(None, &[], &there, &|| None), None);
+}
+
+#[test]
+fn only_a_mac_keeps_a_headless_shell_of_its_own() {
+    assert_eq!(own_shell(Os::Linux, Path::new("/s")), None);
+    assert_eq!(own_shell(Os::Windows, Path::new("/s")), None);
+}
+
+#[test]
+fn an_everyday_browser_is_named_only_on_a_mac_and_never_chrome_for_testing_or_the_shell() {
+    assert_eq!(everyday_name(Os::Mac, Path::new(CHROME_APP)), Some("Google Chrome"));
+    let brave = Path::new("/Users/me/Applications/Brave Browser.app/Contents/MacOS/Brave Browser");
+    assert_eq!(everyday_name(Os::Mac, brave), Some("Brave Browser"));
+    assert_eq!(everyday_name(Os::Linux, Path::new(CHROME_APP)), None);
+    let testing = "/Applications/Google Chrome for Testing.app/Contents/MacOS/Google Chrome for Testing";
+    assert_eq!(everyday_name(Os::Mac, Path::new(testing)), None);
+    let shell = "/s/158.0.1.2/chrome-headless-shell-mac-arm64/chrome-headless-shell";
+    assert_eq!(everyday_name(Os::Mac, Path::new(shell)), None);
+    assert_eq!(everyday_name(Os::Mac, Path::new("/opt/homebrew/bin/chromium")), None);
+}
+
+#[cfg(unix)]
+#[test]
+fn a_link_to_an_everyday_browser_is_one_too() {
+    let dir = scratch_profile("link");
+    let real = dir.join("Chromium.app/Contents/MacOS/Chromium");
+    fs::create_dir_all(real.parent().expect("its folder")).expect("folders");
+    fs::write(&real, b"").expect("a program");
+    let link = dir.join("chromium");
+    std::os::unix::fs::symlink(&real, &link).expect("a link");
+    assert_eq!(everyday_name(Os::Mac, &link), Some("Chromium"));
+    assert_eq!(everyday_name(Os::Linux, &link), None);
+    let _ = fs::remove_dir_all(&dir);
+}
+
+fn chosen(exe: &str) -> Chosen {
+    Chosen { exe: PathBuf::from(exe), profile: PathBuf::from("/p") }
+}
+
+fn shell_path() -> PathBuf {
+    PathBuf::from("/s/158.0.1.2/chrome-headless-shell-mac-arm64/chrome-headless-shell")
+}
+
+fn offline() -> Result<PathBuf> {
+    bail!("could not reach the download")
+}
+
+fn never() -> Result<PathBuf> {
+    panic!("nothing should be downloaded")
+}
+
+#[test]
+fn on_a_mac_with_only_an_everyday_browser_the_shell_is_downloaded_and_used() {
+    let downloaded = || Ok(shell_path());
+    let launch =
+        to_launch(&OnceLock::new(), (Os::Mac, false), Some(chosen(CHROME_APP)), downloaded).expect("a browser");
+    assert_eq!(launch.exe, shell_path());
+    assert_eq!(launch.fallback, None);
+    let none = to_launch(&OnceLock::new(), (Os::Mac, false), None, downloaded).expect("a browser");
+    assert_eq!(none.exe, shell_path());
+}
+
+#[test]
+fn on_a_mac_a_failed_download_falls_back_to_the_everyday_browser_and_says_why() {
+    let launch = to_launch(&OnceLock::new(), (Os::Mac, false), Some(chosen(CHROME_APP)), offline).expect("a browser");
+    assert_eq!(launch.exe, Path::new(CHROME_APP));
+    assert_eq!(launch.fallback.as_deref(), Some("could not reach the download"));
+}
+
+#[test]
+fn on_a_mac_with_no_browser_and_no_download_the_panel_reads_as_no_chrome_with_the_reason() {
+    let Err(e) = to_launch(&OnceLock::new(), (Os::Mac, false), None, offline) else { panic!("it should fail") };
+    let why = format!("{e:#}");
+    assert!(super::super::states::chrome_missing(&why));
+    let said = super::super::states::shell_trouble(&why).map(|(_, said)| said.to_string());
+    assert_eq!(said.as_deref(), Some("Chrome's headless shell could not be downloaded: could not reach the download"));
+}
+
+#[test]
+fn a_pinned_browser_another_system_or_a_browser_that_is_not_an_everyday_one_never_downloads() {
+    let testing = "/Applications/Google Chrome for Testing.app/Contents/MacOS/Google Chrome for Testing";
+    assert_eq!(
+        to_launch(&OnceLock::new(), (Os::Mac, true), Some(chosen(CHROME_APP)), never).expect("a browser").exe,
+        Path::new(CHROME_APP)
+    );
+    assert_eq!(
+        to_launch(&OnceLock::new(), (Os::Mac, false), Some(chosen(testing)), never).expect("a browser").exe,
+        Path::new(testing)
+    );
+    assert_eq!(
+        to_launch(&OnceLock::new(), (Os::Linux, false), Some(chosen("/usr/bin/chromium")), never)
+            .expect("a browser")
+            .exe,
+        Path::new("/usr/bin/chromium")
+    );
+    assert!(to_launch(&OnceLock::new(), (Os::Linux, false), None, never).is_err());
+    assert!(to_launch(&OnceLock::new(), (Os::Windows, false), None, never).is_err());
+    assert!(to_launch(&OnceLock::new(), (Os::Mac, true), None, never).is_err());
+}
+
+#[test]
+fn a_started_browser_is_everyday_unless_pinned_and_kept_only_under_the_shell_folder() {
+    let endpoint = || Endpoint { port: 9222, url: "ws://127.0.0.1:9222/devtools/browser/x".into() };
+    let profile = Path::new("/tmp/check/browser");
+    let chrome = started(Os::Mac, endpoint(), Some(Path::new(CHROME_APP)), (false, profile));
+    assert_eq!(chrome.everyday.as_deref(), Some("Google Chrome"));
+    assert!(!chrome.kept);
+    let pinned = started(Os::Mac, endpoint(), Some(Path::new(CHROME_APP)), (true, profile));
+    assert_eq!(pinned.everyday, None);
+    let shell =
+        Path::new("/tmp/check/chrome-headless-shell/158.0.1.2/chrome-headless-shell-mac-arm64/chrome-headless-shell");
+    let kept = started(Os::Mac, endpoint(), Some(shell), (false, profile));
+    assert!(kept.kept);
+    assert_eq!(kept.everyday, None);
+    assert_eq!(started(Os::Linux, endpoint(), Some(Path::new(CHROME_APP)), (false, profile)).everyday, None);
+    assert_eq!(started(Os::Mac, endpoint(), None, (false, profile)).everyday, None);
+}
+
+#[test]
+fn the_launch_lock_is_held_by_one_window_at_a_time() {
+    let profile = scratch_profile("launch-lock");
+    let first = take_launch_lock(&profile, &|_| {}).expect("the lock");
+    let second = fs::OpenOptions::new().create(true).append(true).open(profile.join(LAUNCH_LOCK)).expect("opens");
+    assert!(second.try_lock().is_err());
+    drop(first);
+    assert!(second.try_lock().is_ok());
+    let _ = fs::remove_dir_all(&profile);
+}
+
+#[cfg(unix)]
+#[test]
+fn a_stale_lock_is_cleared_only_before_a_shell_that_makes_none() {
+    let profile = scratch_profile("stale-lock");
+    let lock = profile.join(SINGLETON_LOCK);
+    std::os::unix::fs::symlink("host-1", &lock).expect("a lock");
+    clear_stale_lock(Path::new(CHROME_APP), &profile);
+    assert!(lock.symlink_metadata().is_ok());
+    clear_stale_lock(Path::new("/s/158.0.1.2/chrome-headless-shell-mac-arm64/chrome-headless-shell"), &profile);
+    assert!(lock.symlink_metadata().is_err());
+    let _ = fs::remove_dir_all(&profile);
 }
 
 fn windows_folders(name: &str) -> Option<OsString> {
@@ -312,6 +501,25 @@ fn on_windows_a_port_another_program_listens_on_is_never_asked_to_close() {
 }
 
 #[test]
+fn a_browser_without_a_singleton_lock_is_found_by_the_pid_the_window_wrote() {
+    let profile = scratch_profile("pid-file");
+    assert_eq!(browser_pid(&profile), None);
+    fs::write(profile.join(BROWSER_PID), format!("{}\n", std::process::id())).expect("the pid file");
+    assert_eq!(browser_pid(&profile), Some(std::process::id()));
+    let _ = fs::remove_dir_all(&profile);
+}
+
+#[cfg(unix)]
+#[test]
+fn chrome_s_own_singleton_lock_wins_over_the_window_s_pid_file() {
+    let profile = scratch_profile("lock-wins");
+    fs::write(profile.join(BROWSER_PID), "1").expect("the pid file");
+    std::os::unix::fs::symlink(format!("host-{}", std::process::id()), profile.join(SINGLETON_LOCK)).expect("a lock");
+    assert_eq!(browser_pid(&profile), Some(std::process::id()));
+    let _ = fs::remove_dir_all(&profile);
+}
+
+#[test]
 fn the_version_answer_names_the_browser_socket_on_localhost() {
     let response = "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\n\r\n{\"Browser\": \"Chrome/156\", \"webSocketDebuggerUrl\": \"ws://localhost:9222/devtools/browser/abc\"}";
     assert_eq!(
@@ -329,4 +537,39 @@ fn an_answer_without_a_socket_is_not_a_browser() {
 fn a_response_is_read_up_to_its_length_even_on_an_open_connection() {
     let text = "HTTP/1.1 200 OK\r\nContent-Length:5\r\n\r\nhello and more";
     assert_eq!(read_response(&mut std::io::Cursor::new(text)).as_deref(), Some("hello"));
+}
+
+#[test]
+fn stopping_the_profile_s_browser_holds_the_launch_lock_so_a_restart_waits_for_it() {
+    let profile = scratch_profile("while-alone");
+    let other = fs::OpenOptions::new().create(true).append(true).open(profile.join(LAUNCH_LOCK)).expect("opens");
+    let held = while_alone(&profile, || other.try_lock().is_err());
+    assert!(held);
+    assert!(other.try_lock().is_ok());
+    let _ = fs::remove_dir_all(&profile);
+}
+
+#[test]
+fn stopping_a_browser_that_is_gone_still_forgets_the_owner_and_the_pid() {
+    let profile = scratch_profile("forget");
+    fs::write(profile.join(OWNER), "1").expect("the owner");
+    fs::write(profile.join(BROWSER_PID), "2").expect("the pid");
+    fs::write(profile.join(PORT_FILE), "9222").expect("the port");
+    stop_profile_browser(&profile);
+    assert!(!profile.join(OWNER).exists());
+    assert!(!profile.join(BROWSER_PID).exists());
+    assert!(profile.join(PORT_FILE).exists());
+    let _ = fs::remove_dir_all(&profile);
+}
+
+#[test]
+fn a_window_that_finds_the_lock_free_does_not_say_it_waits() {
+    use std::cell::Cell;
+
+    let profile = scratch_profile("not-waiting");
+    let told = Cell::new(false);
+    let lock = take_launch_lock(&profile, &|step| told.set(matches!(step, Step::Waiting)));
+    assert!(lock.is_some());
+    assert!(!told.get());
+    let _ = fs::remove_dir_all(&profile);
 }

@@ -1,11 +1,27 @@
+use std::ffi::OsString;
 use std::io::{BufRead, BufReader, Read};
+use std::path::Path;
 use std::process::{Child, Command, ExitStatus, Stdio};
 use std::sync::mpsc;
 use std::thread;
 use std::time::{Duration, Instant};
 
+use anyhow::{Context as _, Result, bail};
+
+use crate::platform;
+
 const OUTPUT_BUDGET: u64 = 256 * 1024;
 const POLL: Duration = Duration::from_millis(10);
+
+pub(crate) fn run_tool(program: &Path, args: &[OsString], failed: &str) -> Result<()> {
+    let name = program.file_name().unwrap_or(program.as_os_str()).to_string_lossy();
+    let out = platform::command(program).args(args).output().with_context(|| format!("could not run {name}"))?;
+    if out.status.success() {
+        return Ok(());
+    }
+    let said = String::from_utf8_lossy(&out.stderr);
+    bail!("{failed}: {}", said.trim().lines().last().unwrap_or("it failed"))
+}
 
 pub(crate) fn lines_within(
     cmd: &mut Command,

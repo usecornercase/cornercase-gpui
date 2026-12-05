@@ -25,6 +25,8 @@ mod ports;
 mod preview;
 mod prompts;
 mod select;
+mod shell;
+mod shell_ui;
 mod shots;
 mod socket;
 mod start_page;
@@ -111,6 +113,7 @@ pub(crate) struct Browser {
     previews: Previews,
     counting: Counting,
     server_generation: u64,
+    shell: shell_ui::Upkeep,
 }
 
 struct Shared(Entity<Browser>);
@@ -187,13 +190,15 @@ impl Browser {
             previews: Previews::default(),
             counting: Counting::default(),
             server_generation: 0,
+            shell: shell_ui::Upkeep::default(),
         }
     }
 
     fn incoming(&mut self, msg: Incoming, cx: &mut Context<Self>) {
         match msg {
-            Incoming::Ready(Ok(engine)) => self.ready(engine, cx),
-            Incoming::Ready(Err(why)) => self.status = Status::Failed(why),
+            Incoming::Ready(Ok(engine)) => self.started(engine, cx),
+            Incoming::Ready(Err(why)) => self.failed_to_start(why, cx),
+            Incoming::Step(step) => self.shell_step(&step, cx),
             Incoming::Event(event) => self.event(&event, cx),
             Incoming::Frame(session, shot) => self.frame(&session, shot, cx),
             Incoming::Ended(why) => self.ended(why, cx),
@@ -228,6 +233,10 @@ impl Browser {
         self.casting = None;
         self.forget_previews();
         self.status = Status::Failed(why);
+        if self.switching() {
+            self.restart(cx);
+            return;
+        }
         let wait = Duration::from_secs(1u64 << self.attempts.min(4));
         self.attempts += 1;
         cx.spawn(async move |this, cx| {
@@ -238,7 +247,7 @@ impl Browser {
     }
 
     fn restart(&mut self, cx: &mut Context<Self>) {
-        if !matches!(self.status, Status::Ready(_)) {
+        if matches!(self.status, Status::Failed(_)) {
             self.status = Status::Starting;
             engine::start(self.tx.clone());
             cx.notify();
@@ -275,7 +284,7 @@ impl Browser {
 
     fn body(&self, window: &Window, cx: &mut Context<Self>) -> impl IntoElement + use<> {
         let content = match &self.status {
-            Status::Starting => Self::starting().into_any_element(),
+            Status::Starting => Self::starting(self.starting_state()).into_any_element(),
             Status::Failed(why) => Self::failed(why, cx).into_any_element(),
             Status::Ready(_) if !self.page_shown() => self.start_page(cx).into_any_element(),
             Status::Ready(_) => self.viewport(window, cx).into_any_element(),

@@ -8,6 +8,7 @@ use anyhow::{Context as _, Result, bail};
 
 use super::install::{self, Stage};
 use crate::platform;
+use crate::platform::probe::run_tool;
 
 const REQUIREMENT: &str =
     r#"anchor apple generic and identifier "dev.usecornercase.gpui" and certificate leaf[subject.OU] = "P7C3YXZT2N""#;
@@ -68,7 +69,7 @@ impl Steps for Tools {
 
     fn verify(&self, app: &Path) -> Result<()> {
         let failed = "the downloaded app is not signed by cornercase's developer, so it was not installed";
-        install::run_tool(Path::new(CODESIGN), &verify_args(app), failed)
+        run_tool(Path::new(CODESIGN), &verify_args(app), failed)
     }
 
     fn check_version(&self, program: &Path, version: &str) -> Result<()> {
@@ -96,11 +97,7 @@ fn copied_out(image: &[u8], stage: &Path) -> Result<PathBuf> {
     let opened = Mount::attach(&dmg, &mount)?;
     let app = app_in(&mount).context("the download holds no app")?;
     let new = stage.join(app.file_name().unwrap_or_default());
-    install::run_tool(
-        Path::new(DITTO),
-        &[app.into(), new.clone().into()],
-        "could not copy the app out of the download",
-    )?;
+    run_tool(Path::new(DITTO), &[app.into(), new.clone().into()], "could not copy the app out of the download")?;
     opened.close()?;
     Ok(new)
 }
@@ -145,7 +142,7 @@ struct Mount(Option<PathBuf>);
 
 impl Mount {
     fn attach(image: &Path, at: &Path) -> Result<Self> {
-        install::run_tool(Path::new(HDIUTIL), &attach_args(image, at), "could not open the download")?;
+        run_tool(Path::new(HDIUTIL), &attach_args(image, at), "could not open the download")?;
         Ok(Self(Some(at.to_path_buf())))
     }
 
@@ -159,7 +156,7 @@ impl Mount {
 }
 
 fn detach(at: &Path, force: bool) -> bool {
-    install::run_tool(Path::new(HDIUTIL), &detach_args(at, force), "could not close the download").is_ok()
+    run_tool(Path::new(HDIUTIL), &detach_args(at, force), "could not close the download").is_ok()
 }
 
 impl Drop for Mount {

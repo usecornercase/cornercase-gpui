@@ -1,7 +1,7 @@
 mod arrival;
 mod bundle;
 mod dialog;
-mod fetch;
+pub(crate) mod fetch;
 mod install;
 mod relaunch;
 mod release;
