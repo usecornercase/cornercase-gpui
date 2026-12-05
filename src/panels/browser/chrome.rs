@@ -317,8 +317,12 @@ pub(crate) fn attach_or_launch(step: &dyn Fn(Step)) -> Result<Started> {
     Ok(now)
 }
 
+fn open_launch_lock(profile: &Path) -> std::io::Result<fs::File> {
+    fs::OpenOptions::new().create(true).truncate(false).read(true).write(true).open(profile.join(LAUNCH_LOCK))
+}
+
 fn take_launch_lock(profile: &Path, step: &dyn Fn(Step)) -> Option<fs::File> {
-    let file = fs::OpenOptions::new().create(true).append(true).open(profile.join(LAUNCH_LOCK)).ok()?;
+    let file = open_launch_lock(profile).ok()?;
     match file.try_lock() {
         Ok(()) => {}
         Err(fs::TryLockError::WouldBlock) => {

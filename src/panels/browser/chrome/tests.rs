@@ -323,7 +323,7 @@ fn a_started_browser_is_everyday_unless_pinned_and_kept_only_under_the_shell_fol
 fn the_launch_lock_is_held_by_one_window_at_a_time() {
     let profile = scratch_profile("launch-lock");
     let first = take_launch_lock(&profile, &|_| {}).expect("the lock");
-    let second = fs::OpenOptions::new().create(true).append(true).open(profile.join(LAUNCH_LOCK)).expect("opens");
+    let second = open_launch_lock(&profile).expect("opens");
     assert!(second.try_lock().is_err());
     drop(first);
     assert!(second.try_lock().is_ok());
@@ -542,7 +542,7 @@ fn a_response_is_read_up_to_its_length_even_on_an_open_connection() {
 #[test]
 fn stopping_the_profile_s_browser_holds_the_launch_lock_so_a_restart_waits_for_it() {
     let profile = scratch_profile("while-alone");
-    let other = fs::OpenOptions::new().create(true).append(true).open(profile.join(LAUNCH_LOCK)).expect("opens");
+    let other = open_launch_lock(&profile).expect("opens");
     let held = while_alone(&profile, || other.try_lock().is_err());
     assert!(held);
     assert!(other.try_lock().is_ok());
