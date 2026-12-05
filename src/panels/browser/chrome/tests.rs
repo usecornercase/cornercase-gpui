@@ -323,7 +323,7 @@ fn a_started_browser_is_everyday_unless_pinned_and_kept_only_under_the_shell_fol
 #[test]
 fn the_launch_lock_is_held_by_one_window_at_a_time() {
     let profile = scratch_profile("launch-lock");
-    let first = take_launch_lock(&profile, &|_| {}).expect("no error").expect("the lock");
+    let first = take_launch_lock(&profile, &|_| {}).expect("the lock");
     let second = open_launch_lock(&profile).expect("opens");
     assert!(second.try_lock().is_err());
     drop(first);
@@ -632,7 +632,83 @@ fn a_window_that_finds_the_lock_free_does_not_say_it_waits() {
     let profile = scratch_profile("not-waiting");
     let told = Cell::new(false);
     let lock = take_launch_lock(&profile, &|step| told.set(matches!(step, Step::Waiting)));
-    assert!(lock.expect("no error").is_some());
+    assert!(lock.is_ok());
     assert!(!told.get());
+    let _ = fs::remove_dir_all(&profile);
+}
+
+#[test]
+fn a_download_that_finishes_is_launched_even_when_an_older_shell_was_cached() {
+    let cell = OnceLock::new();
+    let _ = cell.set(chosen("/s/157.0.1.1/chrome-headless-shell-mac-arm64/chrome-headless-shell"));
+    let downloaded = || Ok(shell_path());
+    let launch = to_launch(&cell, (Os::Mac, false), Some(chosen(CHROME_APP)), downloaded).expect("a browser");
+    assert_eq!(launch.exe, shell_path());
+}
+
+#[test]
+fn a_file_system_without_locks_stops_the_start_and_says_how_to_move_the_profile() {
+    let why = std::io::Error::from(std::io::ErrorKind::Unsupported);
+    let said = lock_failed(Path::new("/p/browser"), &why).to_string();
+    assert!(said.contains("/p/browser"));
+    assert!(said.contains("CORNERCASE_GPUI_BROWSER_PROFILE"));
+}
+
+#[test]
+fn the_browser_is_chosen_after_the_launch_lock_is_taken_not_before() {
+    let profile = scratch_profile("choose-alone").join("browser");
+    fs::create_dir_all(&profile).expect("a profile");
+    let root = shell::root(&profile);
+    let old = kept_shell(&root, "157.0.1.1");
+    let cached = Chosen { exe: old, profile: profile.clone() };
+    let held = take_launch_lock(&profile, &|_| {}).expect("the lock");
+    let (told, waiting) = std::sync::mpsc::channel();
+    let at = profile.clone();
+    let window = std::thread::spawn(move || {
+        let step = |step: Step| assert!(matches!(step, Step::Waiting) && told.send(()).is_ok());
+        choose_alone(&at, &step, (Os::Mac, false), Some(cached), || None).map(|(_, chosen)| chosen)
+    });
+    waiting.recv_timeout(Duration::from_secs(30)).expect("the window waits for the lock");
+    fs::remove_dir_all(root.join("157.0.1.1")).expect("swept by the other window");
+    let newer = kept_shell(&root, "158.0.2.1");
+    drop(held);
+    let chosen = window.join().expect("the window's thread").expect("the lock");
+    assert_eq!(chosen.map(|c| c.exe), Some(newer));
+    let _ = fs::remove_dir_all(root.parent().expect("the folder"));
+}
+
+#[test]
+fn a_window_that_starts_while_another_quits_writes_its_pid_after_the_cleanup_not_before() {
+    let profile = scratch_profile("quit-race");
+    fs::write(profile.join(BROWSER_PID), u32::MAX.to_string()).expect("the old browser's pid");
+    let (told, waiting) = std::sync::mpsc::channel();
+    let at = profile.clone();
+    let mut starting = None;
+    stop_and_forget(&profile, u32::MAX, Duration::from_secs(30), || {
+        starting = Some(std::thread::spawn(move || {
+            let step = |_: Step| assert!(told.send(()).is_ok());
+            let _lock = take_launch_lock(&at, &step).expect("the lock once the quit is done");
+            fs::write(at.join(BROWSER_PID), std::process::id().to_string()).expect("the new browser's pid");
+        }));
+        waiting.recv_timeout(Duration::from_secs(30)).expect("the start waits for the quit");
+    });
+    starting.expect("a start").join().expect("the start's thread");
+    let kept = fs::read_to_string(profile.join(BROWSER_PID)).expect("the new pid survives the cleanup");
+    assert_eq!(kept, std::process::id().to_string());
+    let _ = fs::remove_dir_all(&profile);
+}
+
+#[test]
+fn quitting_does_not_wait_for_a_window_that_holds_the_lock_longer_than_it_may() {
+    let profile = scratch_profile("quit-busy");
+    let busy = take_launch_lock(&profile, &|_| {}).expect("the lock");
+    assert!(lock_within(&profile, Duration::ZERO).is_none());
+    let mut stopped = false;
+    fs::write(profile.join(BROWSER_PID), u32::MAX.to_string()).expect("the pid");
+    stop_and_forget(&profile, u32::MAX, Duration::ZERO, || stopped = true);
+    assert!(stopped);
+    assert!(!profile.join(BROWSER_PID).exists());
+    drop(busy);
+    assert!(lock_within(&profile, Duration::ZERO).is_some());
     let _ = fs::remove_dir_all(&profile);
 }

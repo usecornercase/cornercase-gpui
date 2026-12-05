@@ -29,6 +29,7 @@ const START_WAIT: Duration = Duration::from_secs(20);
 const POLL: Duration = Duration::from_millis(100);
 const LAST_WORDS: Duration = Duration::from_secs(1);
 const STOP_WAIT: Duration = Duration::from_millis(1500);
+const QUIT_LOCK_WAIT: Duration = Duration::from_secs(3);
 const CLOSE_ANSWER: Duration = Duration::from_millis(500);
 const LINE_MAX: u64 = 4096;
 const CLOSE: &str = r#"{"id":1,"method":"Browser.close"}"#;
@@ -298,9 +299,8 @@ pub(crate) fn attach_or_launch(step: &dyn Fn(Step)) -> Result<Started> {
     let pinned = pinned();
     let profile = profile();
     let cached = chosen_in(&CHOSEN, (Os::CURRENT, pinned), find);
-    let chosen = reselect(Os::CURRENT, pinned, cached, &profile, find);
     fs::create_dir_all(&profile).with_context(|| format!("could not make {}", profile.display()))?;
-    let _one_at_a_time = take_launch_lock(&profile, step)?;
+    let (_one_at_a_time, chosen) = choose_alone(&profile, step, (Os::CURRENT, pinned), cached, find)?;
     if let Some((endpoint, pid)) = running(&profile) {
         adopt_if_orphan(&profile);
         let exe = running_exe(pid).or_else(|| chosen.map(|c| c.exe));
@@ -322,8 +322,8 @@ fn open_launch_lock(profile: &Path) -> std::io::Result<fs::File> {
     fs::OpenOptions::new().create(true).truncate(false).read(true).write(true).open(profile.join(LAUNCH_LOCK))
 }
 
-fn take_launch_lock(profile: &Path, step: &dyn Fn(Step)) -> Result<Option<fs::File>> {
-    let file = open_launch_lock(profile).context("could not open the browser's launch lock")?;
+fn take_launch_lock(profile: &Path, step: &dyn Fn(Step)) -> Result<fs::File> {
+    let file = open_launch_lock(profile).map_err(|e| lock_failed(profile, &e))?;
     let locked = match file.try_lock() {
         Ok(()) => Ok(()),
         Err(fs::TryLockError::WouldBlock) => {
@@ -332,11 +332,38 @@ fn take_launch_lock(profile: &Path, step: &dyn Fn(Step)) -> Result<Option<fs::Fi
         }
         Err(fs::TryLockError::Error(e)) => Err(e),
     };
-    match locked {
-        Ok(()) => Ok(Some(file)),
-        Err(e) if e.kind() == std::io::ErrorKind::Unsupported => Ok(None),
-        Err(e) => Err(e).context("could not take the browser's launch lock"),
+    locked.map(|()| file).map_err(|e| lock_failed(profile, &e))
+}
+
+fn lock_failed(profile: &Path, why: &std::io::Error) -> anyhow::Error {
+    anyhow::anyhow!(
+        "could not take the browser's launch lock in {}: {why}. CORNERCASE_GPUI_BROWSER_PROFILE can name a folder \
+         on a disk that supports file locks",
+        profile.display()
+    )
+}
+
+fn lock_within(profile: &Path, wait: Duration) -> Option<fs::File> {
+    let file = open_launch_lock(profile).ok()?;
+    let started = Instant::now();
+    loop {
+        match file.try_lock() {
+            Ok(()) => return Some(file),
+            Err(fs::TryLockError::WouldBlock) if started.elapsed() < wait => std::thread::sleep(POLL),
+            Err(_) => return None,
+        }
     }
+}
+
+fn choose_alone(
+    profile: &Path,
+    step: &dyn Fn(Step),
+    (os, pinned): (Os, bool),
+    cached: Option<Chosen>,
+    look: impl FnOnce() -> Option<PathBuf>,
+) -> Result<(fs::File, Option<Chosen>)> {
+    let held = take_launch_lock(profile, step)?;
+    Ok((held, reselect(os, pinned, cached, profile, look)))
 }
 
 fn while_alone<T>(profile: &Path, then: impl FnOnce() -> T) -> Result<T> {
@@ -389,7 +416,7 @@ fn to_launch(
     }
     match download() {
         Ok(exe) => {
-            let exe = chosen_in(cell, (os, pinned), || Some(exe.clone())).map_or(exe, |c| c.exe);
+            let _ = chosen_in(cell, (os, pinned), || Some(exe.clone()));
             Ok(Launch { exe, fallback: None })
         }
         Err(e) => match chosen {
@@ -714,15 +741,19 @@ fn close_through_devtools(port: u16) -> Option<()> {
 pub(crate) fn quit() {
     let owned = std::mem::take(&mut *OWNED.lock());
     let profile = profile();
-    let stopped = owned.pid;
-    match (owned.child, owned.pid) {
-        (Some(child), Some(pid)) => end(child, pid, &profile),
-        (None, Some(pid)) => {
+    let Some(pid) = owned.pid else { return };
+    stop_and_forget(&profile, pid, QUIT_LOCK_WAIT, || match owned.child {
+        Some(child) => end(child, pid, &profile),
+        None => {
             ask_to_stop(Os::CURRENT, pid, &profile);
         }
-        _ => return,
-    }
-    forget(&profile, stopped);
+    });
+}
+
+fn stop_and_forget(profile: &Path, stopped: u32, wait: Duration, stop: impl FnOnce()) {
+    let _alone = lock_within(profile, wait);
+    stop();
+    forget(profile, Some(stopped));
 }
 
 fn end(mut child: Child, pid: u32, profile: &Path) {
