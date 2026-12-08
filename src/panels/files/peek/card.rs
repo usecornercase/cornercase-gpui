@@ -2,9 +2,9 @@ use std::ops::Range;
 use std::path::PathBuf;
 
 use gpui::{
-    AnyElement, ClickEvent, Context, Div, FontWeight, InteractiveElement as _, IntoElement, ObjectFit,
-    ParentElement as _, Render, StatefulInteractiveElement as _, Styled as _, StyledImage as _, Window, div, img,
-    prelude::FluentBuilder as _, px, uniform_list,
+    AnyElement, ClickEvent, ClipboardItem, Context, Div, FontWeight, InteractiveElement as _, IntoElement, ObjectFit,
+    ParentElement as _, Render, Stateful, StatefulInteractiveElement as _, Styled as _, StyledImage as _, Window, div,
+    img, prelude::FluentBuilder as _, px, uniform_list,
 };
 
 use super::super::style::{CodeRow, code_row, file_icon, number_width, small_f32, span_styles};
@@ -14,6 +14,7 @@ use super::player::{Player, State};
 use super::{Peek, Subject};
 use crate::model::Link;
 use crate::notify::tip;
+use crate::store::{Store, ToastKind};
 use crate::theme::{colours, radius};
 use crate::ui::{self, Icon, motion};
 
@@ -37,6 +38,22 @@ pub(super) fn lines_label(link: &Link) -> Option<String> {
 pub(super) fn clock(seconds: f64) -> String {
     let whole = if seconds.is_finite() { seconds.clamp(0., 1e9) as u64 } else { 0 };
     format!("{}:{:02}", whole / 60, whole % 60)
+}
+
+pub(super) fn copied_path(link: &Link) -> String {
+    let path = link.style().in_form(link.shown_path());
+    match link.lines {
+        Some(lines) if lines.last > lines.first => format!("{path}:{}-{}", lines.first, lines.last),
+        Some(lines) => format!("{path}:{}", lines.first),
+        None => path,
+    }
+}
+
+pub(super) fn copy_button(id: &'static str, (hint, what): (&'static str, &'static str), text: String) -> Stateful<Div> {
+    ui::tool_button(id, Icon::Copy, 26., false).tooltip(tip(hint)).on_click(move |_: &ClickEvent, _, cx| {
+        cx.write_to_clipboard(ClipboardItem::new_string(text.clone()));
+        Store::get(cx).update(cx, |s, cx| s.toast(format!("Copied {what}"), ToastKind::Info, cx));
+    })
 }
 
 pub(super) fn folder_of(link: &Link) -> String {
@@ -271,10 +288,10 @@ impl Peek {
                     .text_color(colours::muted())
                     .child(ui::one_line(info(link, self.body.as_ref()))),
             )
-            .child(self.actions(cx))
+            .child(self.actions(copied_path(link), cx))
     }
 
-    fn actions(&self, cx: &mut Context<Self>) -> impl IntoElement + use<> {
+    fn actions(&self, path: String, cx: &mut Context<Self>) -> impl IntoElement + use<> {
         let muted = match &self.body {
             Some(Body::Video(player)) => Some(player.muted()),
             _ => None,
@@ -292,6 +309,7 @@ impl Peek {
                         .on_click(cx.listener(|this, _: &ClickEvent, _, cx| this.toggle_muted(cx))),
                 )
             })
+            .child(copy_button("peek-copy-path", ("Copy path", "the path"), path))
             .child(
                 ui::tool_button("peek-open-files", Icon::Files, 26., false)
                     .tooltip(tip("Open in the Files panel"))

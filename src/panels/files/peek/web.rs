@@ -5,7 +5,7 @@ use gpui::{
 };
 
 use super::body::{Body, Picture, note, picture};
-use super::card::{header_row, picture_body};
+use super::card::{copy_button, header_row, picture_body};
 use super::place::{NARROW, Place};
 use super::{Anchor, Peek, Subject};
 use crate::model::tunnels::Toward;
@@ -25,6 +25,10 @@ pub(crate) struct WebPage {
 
 fn without_scheme(url: &str) -> &str {
     url.split_once("://").map_or(url, |(_, rest)| rest)
+}
+
+pub(super) fn copied_link(page: &WebPage) -> String {
+    page.url.clone()
 }
 
 pub(super) fn names(title: &str, url: &str) -> (String, String) {
@@ -151,6 +155,7 @@ impl Peek {
                 .flex()
                 .items_center()
                 .gap(px(2.))
+                .child(copy_button("peek-copy-link", ("Copy link", "the link"), copied_link(page)))
                 .child(
                     ui::tool_button("peek-open-browser", Icon::Globe, 26., false)
                         .tooltip(tip("Open in the Browser panel"))
