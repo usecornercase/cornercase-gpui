@@ -5,7 +5,9 @@ use gpui::{AnyView, Context, FocusHandle};
 use super::{Busy, Store, ToastKind, failed_there, run_job, run_job_on, run_with};
 use crate::cli::{self, Target};
 use crate::model::machines::run_on::clone::{Cloned, Unwritten, clone_args, cloned_note, parse_clone};
-use crate::model::machines::run_on::{self, Answer, Awaited, Look, Looking, Offer, Starting, There, parse_answer};
+use crate::model::machines::run_on::{
+    self, Answer, Awaited, Look, Looking, Offer, Starting, There, Told, parse_answer,
+};
 use crate::model::place::awaits;
 use crate::model::{Project, Spot, ThereId};
 
@@ -135,6 +137,7 @@ impl Store {
                 if let Some(note) = answer.note.as_deref() {
                     self.toast(note, ToastKind::Info, cx);
                 }
+                self.tell_personas(machine, &answer, cx);
                 self.toast(start.starting.done(machine, &answer), ToastKind::Done, cx);
                 if let Some(text) = start.starting.left_open(machine, &answer) {
                     self.toast(text, ToastKind::Error, cx);
@@ -145,6 +148,13 @@ impl Store {
                 }
             }
             Err(why) => self.toast(why, ToastKind::Error, cx),
+        }
+    }
+
+    fn tell_personas(&mut self, machine: &str, answer: &Answer, cx: &mut Context<Self>) {
+        for (told, text) in answer.personas.iter().flat_map(|personas| personas.notes(machine)) {
+            let kind = if told == Told::Trouble { ToastKind::Error } else { ToastKind::Info };
+            self.toast(text, kind, cx);
         }
     }
 
