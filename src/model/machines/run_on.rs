@@ -192,6 +192,55 @@ pub(crate) struct Answer {
     pub members: Vec<AnswerMember>,
     pub close_when_merged: bool,
     pub free_builds: bool,
+    pub personas: Option<PersonasSent>,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Eq, Deserialize)]
+#[serde(default)]
+pub(crate) struct PersonasSent {
+    pub sent: Vec<String>,
+    pub same: usize,
+    pub differ: Vec<String>,
+    pub failed: Vec<PersonaNotSent>,
+    pub error: Option<String>,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Eq, Deserialize)]
+#[serde(default)]
+pub(crate) struct PersonaNotSent {
+    pub id: String,
+    pub error: String,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Told {
+    Info,
+    Trouble,
+}
+
+impl PersonasSent {
+    pub(crate) fn notes(&self, machine: &str) -> Vec<(Told, String)> {
+        if let Some(error) = &self.error {
+            return vec![(Told::Trouble, format!("Personas not sent to {machine}: {error}"))];
+        }
+        let mut notes = Vec::new();
+        if !self.sent.is_empty() {
+            notes.push((Told::Info, format!("Sent the personas {} to {machine}", self.sent.join(", "))));
+        }
+        if !self.differ.is_empty() {
+            let ids = self.differ.join(", ");
+            notes.push((
+                Told::Info,
+                format!("{machine} kept its own personas {ids}, which differ from yours: the run follows those"),
+            ));
+        }
+        notes.extend(
+            self.failed.iter().map(|failed| {
+                (Told::Trouble, format!("Persona {} not sent to {machine}: {}", failed.id, failed.error))
+            }),
+        );
+        notes
+    }
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Eq, Deserialize)]

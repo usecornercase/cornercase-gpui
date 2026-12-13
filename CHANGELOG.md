@@ -2,6 +2,11 @@
 
 Every pull request that changes the app adds a section here for its new version. The section becomes the notes of the GitHub Release and shows up in the window's update dialog, so write it for users.
 
+## 0.1.155
+
+- **Copy from a peek card.** The card that shows a file or a page under the pointer has a copy button before its open buttons: on a file it copies the path as the header shows it, with its lines (`src/app.rs:12-30`); on a page it copies the whole address, not the shortened one in the header.
+- **A flow started on a machine says what became of its personas.** With cornercase 0.14.22 or newer, the personas sent with the run, the ones the machine kept in a different copy of its own (the run follows those) and any that could not go now show as notices, instead of being left unsaid.
+
 ## 0.1.154
 
 - **Your own agents say where they run too.** While a machine shows its work here (one you have not hidden), the agents section ends this computer's agents with its name (`▭ mac`), as a machine's agents end with theirs (`☁ vps`). Name this computer in Settings › Machines; left empty, the computer's own name is used (its host name on Linux). On a narrow sidebar the `+N` of a folded agent is dropped first, then the name. It needs cornercase 0.14.17 or newer; with an older one, or with no machine shown, nothing changes.

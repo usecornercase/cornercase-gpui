@@ -377,3 +377,47 @@ fn a_flow_started_there_that_dropped_the_free_says_its_builds_stay() {
 fn a_machines_answer_without_the_field_frees_nothing() {
     assert!(!answer(fixture!("machines/there_flow.json")).free_builds);
 }
+
+const PERSONAS: &str = r#"{"members":[{"tab":33}],"personas":{"sent":["engineering-code-reviewer","careful-tester"],"same":1,"differ":["designer"],"failed":[{"id":"gone","error":"it is not among this computer's personas"}]}}"#;
+
+#[test]
+fn a_flow_run_there_tells_what_became_of_its_personas() {
+    let notes = answer(PERSONAS).personas.expect("its personas").notes("vps");
+    assert_eq!(
+        notes,
+        [
+            (Told::Info, "Sent the personas engineering-code-reviewer, careful-tester to vps".to_string()),
+            (
+                Told::Info,
+                "vps kept its own personas designer, which differ from yours: the run follows those".to_string()
+            ),
+            (Told::Trouble, "Persona gone not sent to vps: it is not among this computer's personas".to_string()),
+        ]
+    );
+}
+
+#[test]
+fn personas_a_machine_already_had_say_nothing() {
+    let same = PersonasSent { same: 2, ..PersonasSent::default() };
+    assert_eq!(same.notes("vps"), []);
+}
+
+#[test]
+fn an_older_machine_gets_no_personas_and_says_so() {
+    let older = PersonasSent {
+        error: Some("it runs a cornercase without personas: update it there".into()),
+        ..PersonasSent::default()
+    };
+    assert_eq!(
+        older.notes("vps"),
+        [(
+            Told::Trouble,
+            "Personas not sent to vps: it runs a cornercase without personas: update it there".to_string()
+        )]
+    );
+}
+
+#[test]
+fn a_run_that_named_no_persona_has_no_personas() {
+    assert_eq!(answer(fixture!("machines/there_flow.json")).personas, None);
+}

@@ -37,3 +37,20 @@ fn a_folder_on_windows_keeps_its_backslashes() {
     assert_eq!(folder_of(&link_to(r"C:\r\src\panels\files.rs", r"src\panels\files.rs")), r"src\panels");
     assert_eq!(folder_of(&link_to(r"C:\r\src\a\b.rs", "src/a/b.rs")), r"src\a");
 }
+
+#[test]
+fn the_path_copied_carries_its_lines() {
+    assert_eq!(copied_path(&link(None)), "/r/a.rs");
+    assert_eq!(copied_path(&link(Some((12, 12)))), "/r/a.rs:12");
+    assert_eq!(copied_path(&link(Some((12, 30)))), "/r/a.rs:12-30");
+}
+
+#[test]
+fn the_path_copied_is_the_one_the_header_shows() {
+    assert_eq!(copied_path(&link_to("/r/src/a.rs", "src/a.rs")), "src/a.rs");
+}
+
+#[test]
+fn a_windows_path_is_copied_with_its_own_separators() {
+    assert_eq!(copied_path(&link_to(r"C:\r\src\a.rs", "src/a.rs")), r"src\a.rs");
+}
