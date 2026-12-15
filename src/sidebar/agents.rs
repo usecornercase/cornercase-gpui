@@ -1,23 +1,82 @@
-use gpui::{AnyElement, Context, Div, InteractiveElement, ParentElement, StatefulInteractiveElement, Styled, div, px};
+mod order;
 
+use std::cell::{Cell, RefCell};
+use std::rc::Rc;
+
+use gpui::{
+    AppContext as _, Bounds, Context, Div, InteractiveElement, IntoElement, ParentElement, Pixels, SharedString,
+    Stateful, StatefulInteractiveElement, Styled, canvas, div, fill, point, px, size,
+};
+
+use super::DragPreview;
 use super::arrange::divider;
 use super::machine_agents::ThereListing;
 use super::rows::list_text;
 use super::workspace::AgentPlace;
 use crate::app::Root;
 use crate::model::{AgentRow, Aim, Section, SectionRow, SectionTags, Session, Shown};
+use crate::theme::colours;
 use crate::ui;
 
-pub(crate) fn places_shown(rows: &[SectionRow<'_>]) -> Vec<bool> {
+pub(crate) use order::AgentOrder;
+use order::{Edge, PaneKey, Projection, Source};
+
+struct AgentDrag {
+    source: Source,
+    title: SharedString,
+}
+
+struct ListDrag {
+    list: Projection,
+    bounds: RefCell<Vec<Bounds<Pixels>>>,
+    edge: Cell<Option<Edge>>,
+}
+
+impl ListDrag {
+    fn new(list: Projection) -> Rc<Self> {
+        let bounds = RefCell::new(vec![Bounds::default(); list.rows.len()]);
+        Rc::new(Self { list, bounds, edge: Cell::default() })
+    }
+
+    fn measure(self: &Rc<Self>, at: usize) -> impl IntoElement + use<> {
+        let drag = self.clone();
+        canvas(move |bounds, _, _| drag.bounds.borrow_mut()[at] = bounds, |_, (), _, _| {}).absolute().inset_0()
+    }
+
+    fn line(self: &Rc<Self>) -> impl IntoElement + use<> {
+        let drag = self.clone();
+        canvas(
+            |_, _, _| (),
+            move |_, (), window, _| {
+                if let Some(edge) = drag.edge.take() {
+                    let line = line_bounds(edge, &drag.bounds.borrow(), window.content_mask().bounds);
+                    window.paint_quad(fill(line, colours::accent()));
+                }
+            },
+        )
+        .absolute()
+        .inset_0()
+    }
+}
+
+fn line_bounds(edge: Edge, rows: &[Bounds<Pixels>], viewport: Bounds<Pixels>) -> Bounds<Pixels> {
+    let (row, y) = match edge {
+        Edge::Before(at) => (rows[at], rows[at].top()),
+        Edge::After { target, last } => (rows[target], rows[last].bottom()),
+    };
+    let height = px(2.).min(viewport.size.height);
+    let top = (y - height / 2.).clamp(viewport.top(), viewport.bottom() - height);
+    Bounds::new(point(row.left(), top), size(row.size.width, height))
+}
+
+pub(crate) fn places_shown<'a>(rows: impl IntoIterator<Item = &'a SectionRow<'a>>) -> impl Iterator<Item = bool> {
     let mut path = Vec::new();
-    rows.iter()
-        .map(|row| {
-            path.truncate(row.depth());
-            let shown = row.depth() == 0 || path.last() != Some(&row.workspace());
-            path.push(row.workspace());
-            shown
-        })
-        .collect()
+    rows.into_iter().map(move |row| {
+        path.truncate(row.depth());
+        let shown = row.depth() == 0 || path.last() != Some(&row.workspace());
+        path.push(row.workspace());
+        shown
+    })
 }
 
 fn place(session: &Session, workspace: u64) -> Option<String> {
@@ -35,7 +94,14 @@ impl Root {
         let attention = folded.then(|| session.section_attention(&order, leaving)).flatten();
         let list = (!folded).then(|| self.agent_list(session, &rows, cx));
         let title = self.titled(Section::Agents, SectionTags { count: rows.len(), attention }, None, cx);
-        let list = list.map(|list| div().id("sidebar-agents").flex_1().min_h_0().overflow_y_scroll().child(list));
+        let list = list.map(|list| {
+            div()
+                .id(SharedString::from(format!("sidebar-agents-{}", session.boot)))
+                .flex_1()
+                .min_h_0()
+                .overflow_y_scroll()
+                .child(list)
+        });
         Some(div().flex().flex_col().child(divider()).child(title).children(list))
     }
 
@@ -48,13 +114,20 @@ impl Root {
             now: crate::panels::queue::now(),
             card: self.main_card_width(),
         };
-        let list = list_text(div().flex().flex_col().gap(px(1.)).px(px(10.)).pb(px(4.)));
-        list.children(rows.iter().zip(places_shown(rows)).map(|(row, with_place)| match row {
-            SectionRow::Here(row) => self.here_agent(session, row, with_place, cx),
-            SectionRow::There(row) => {
-                self.there_agent(row, with_place.then(|| session.there_place(&row.agent)), &there, cx)
-            }
-        }))
+        let drag = ListDrag::new(self.side.agent_order.project(&session.boot, rows));
+        let visible = drag.list.rows.iter().map(|&at| &rows[at]);
+        let items = drag.list.rows.iter().copied().zip(visible.clone().zip(places_shown(visible)));
+        list_text(div().relative().flex().flex_col().gap(px(1.)).px(px(10.)).pb(px(4.)))
+            .children(items.map(|(at, (row, with_place))| {
+                let frame = match row {
+                    SectionRow::Here(row) => self.here_agent(session, row, with_place, cx),
+                    SectionRow::There(row) => {
+                        self.there_agent(row, with_place.then(|| session.there_place(&row.agent)), &there, cx)
+                    }
+                };
+                drag_agent(frame, at, &drag, cx)
+            }))
+            .child(drag.line())
     }
 
     fn here_agent(
@@ -63,7 +136,7 @@ impl Root {
         row: &AgentRow<'_>,
         with_place: bool,
         cx: &mut Context<Self>,
-    ) -> AnyElement {
+    ) -> (Stateful<Div>, SharedString) {
         let shown =
             if self.side.machine_place.is_some() || self.side.bots { Shown::default() } else { session.shown() };
         let place = AgentPlace {
@@ -74,6 +147,46 @@ impl Root {
         };
         self.render_agent(row, shown, &place, cx)
     }
+
+    fn drop_agent(&mut self, drag: &AgentDrag, target: &PaneKey, cx: &mut Context<Self>) {
+        if self.side.bots
+            || !self.side.look.current.agents_section
+            || self.section_folds(cx).is_some_and(|folds| folds.agents)
+        {
+            return;
+        }
+        let Some(session) = self.session.as_ref() else { return };
+        let store = self.store.read(cx);
+        let rows = session.section_agents(&session.project_order(), |aim| store.machine_leaving(aim));
+        let list = self.side.agent_order.project(&session.boot, &rows);
+        if self.side.agent_order.move_agent(&list, &drag.source, target) {
+            cx.notify();
+        }
+    }
+}
+
+fn drag_agent(
+    (row, title): (Stateful<Div>, SharedString),
+    at: usize,
+    drag: &Rc<ListDrag>,
+    cx: &Context<Root>,
+) -> Stateful<Div> {
+    let root = cx.weak_entity();
+    let source = drag.list.source(at);
+    let key = drag.list.key(at).clone();
+    let over = drag.clone();
+    row.child(drag.measure(at))
+        .on_drag(AgentDrag { source, title }, move |drag, _, _, cx| {
+            let (preview, lifetime) = DragPreview::for_agent(drag.title.clone());
+            let _ = root.update(cx, |this, _| this.side.agent_preview = lifetime);
+            cx.new(|_| preview)
+        })
+        .drag_over::<AgentDrag>(move |style, drag, _, _| {
+            let landing = over.list.landing(&drag.source, over.list.key(at));
+            over.edge.set(landing.map(|land| land.edge));
+            style
+        })
+        .on_drop(cx.listener(move |this, drag: &AgentDrag, _, cx| this.drop_agent(drag, &key, cx)))
 }
 
 #[cfg(test)]

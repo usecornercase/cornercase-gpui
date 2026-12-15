@@ -1,6 +1,6 @@
 use gpui::{DefiniteLength, Length, Styled as _, px};
 
-use super::{MARK, corner, mark_lead, rail, tabs_lead, title_strip};
+use super::{DragPreview, MARK, SideState, corner, mark_lead, rail, tabs_lead, title_strip};
 use crate::app::GAP;
 use crate::app::frame::Frame;
 use crate::platform::Os;
@@ -50,4 +50,29 @@ fn with_the_sidebar_aside_the_mark_keeps_the_corner_off_a_mac() {
     assert!(corner(Os::Mac, Frame::default()).is_none());
     assert!(corner(Os::Linux, Frame::default()).is_some());
     assert!(corner(Os::Windows, Frame::default()).is_some());
+}
+
+fn agent_preview() -> (DragPreview, SideState) {
+    let (preview, agent_preview) = DragPreview::for_agent("Atlas".into());
+    (preview, SideState { agent_preview, ..SideState::default() })
+}
+
+#[test]
+fn an_active_agent_drag_can_be_cancelled() {
+    let (_preview, side) = agent_preview();
+    assert!(side.dragging_agent(true));
+}
+
+#[test]
+fn a_live_preview_alone_does_not_consume_escape_after_release() {
+    let (_preview, side) = agent_preview();
+    assert!(!side.dragging_agent(false));
+}
+
+#[test]
+fn an_unrelated_drag_cannot_use_an_expired_or_missing_agent_preview() {
+    let (preview, side) = agent_preview();
+    drop(preview);
+    assert!(!side.dragging_agent(true));
+    assert!(!SideState::default().dragging_agent(true));
 }

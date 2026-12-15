@@ -50,7 +50,7 @@ impl Root {
         let store = self.store.read(cx);
         Scene {
             focus: self.escape_focus(terminal, window, cx),
-            drag: self.moves.borrow().pressed().is_some(),
+            drag: self.moves.borrow().pressed().is_some() || self.side.dragging_agent(cx.has_active_drag()),
             dialog: store.dialog.is_some(),
             sheet: store.sheet.is_some(),
             tops: self.shown_panel(cx).map(|shown| shown.tops(cx)).unwrap_or_default(),
@@ -84,6 +84,7 @@ impl Root {
         match step {
             Step::CancelDrag => {
                 self.cancel_pane_drag(cx);
+                self.side.cancel_agent_drag(window, cx);
             }
             Step::CloseDialog | Step::CloseSheet => {
                 self.store.update(cx, Store::close_overlay);

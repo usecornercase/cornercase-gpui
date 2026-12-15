@@ -17,6 +17,7 @@ struct Inputs {
     hovered: Option<SharedString>,
     renaming: Option<Renaming>,
     there_folds: ThereFolds,
+    agent_order: u64,
     look: Look,
     sizes: Sizes,
     widths: (f32, f32),
@@ -34,6 +35,7 @@ impl Inputs {
             hovered: self.hovered.as_ref(),
             renaming: self.renaming.as_ref(),
             there_folds: &self.there_folds,
+            agent_order: self.agent_order,
             look: &self.look,
             sizes: &self.sizes,
             widths: self.widths,
@@ -56,6 +58,7 @@ const CHANGES: &[Change<Inputs>] = &[
     ("the bots page", |i| i.bots_page = true),
     ("the session", |i| i.session += 1),
     ("the store", |i| i.store += 1),
+    ("the Agents section order", |i| i.agent_order += 1),
     ("the hovered row", |i| i.hovered = Some("row-3".into())),
     ("the row being renamed", |i| i.renaming = Some(Renaming::Here(Target::Tab(4)))),
     ("a fold on a machine", |i| {

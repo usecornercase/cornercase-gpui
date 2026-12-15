@@ -19,6 +19,8 @@ mod sections;
 mod tab_rows;
 mod workspace;
 
+use std::rc::{Rc, Weak};
+
 use gpui::{
     App, AppContext as _, ClickEvent, Context, Div, Entity, FontWeight, InteractiveElement, IntoElement, MouseButton,
     MouseDownEvent, ParentElement, Render, SharedString, Stateful, StatefulInteractiveElement, Styled, Window, div,
@@ -84,7 +86,18 @@ pub(crate) struct Dragged {
 
 const DRAG_NAME_MAX: f32 = 240.;
 
-pub(crate) struct DragPreview(SharedString);
+struct DragPreview {
+    label: SharedString,
+    _lifetime: Option<Rc<()>>,
+}
+
+impl DragPreview {
+    fn for_agent(label: SharedString) -> (Self, Weak<()>) {
+        let lifetime = Rc::new(());
+        let weak = Rc::downgrade(&lifetime);
+        (Self { label, _lifetime: Some(lifetime) }, weak)
+    }
+}
 
 impl Render for DragPreview {
     fn render(&mut self, _window: &mut Window, _cx: &mut Context<Self>) -> impl IntoElement {
@@ -93,13 +106,15 @@ impl Render for DragPreview {
             .px(px(10.))
             .py(px(4.))
             .text_size(px(12.))
-            .child(ui::one_line(self.0.clone()).widest(px(DRAG_NAME_MAX)))
+            .child(ui::one_line(self.label.clone()).widest(px(DRAG_NAME_MAX)))
     }
 }
 
 pub(crate) fn draggable(el: Stateful<Div>, target: Target, label: impl Into<SharedString>) -> Stateful<Div> {
     let dragged = Dragged { target, label: label.into() };
-    el.on_drag(dragged, |d: &Dragged, _, _, cx: &mut App| cx.new(|_| DragPreview(d.label.clone())))
+    el.on_drag(dragged, |d: &Dragged, _, _, cx: &mut App| {
+        cx.new(|_| DragPreview { label: d.label.clone(), _lifetime: None })
+    })
 }
 
 pub(crate) struct Tip(SharedString);
@@ -140,6 +155,8 @@ pub(crate) struct SideState {
     pub rename: Option<Rename>,
     pub folds: folds::Folds,
     pub there_folds: machine_rows::ThereFolds,
+    pub(crate) agent_order: agents::AgentOrder,
+    agent_preview: Weak<()>,
     pub look: look::Looks,
     pub sizes: arrange::Sizes,
     pub hovered: Option<SharedString>,
@@ -148,6 +165,19 @@ pub(crate) struct SideState {
     pub bot: Option<crate::model::bots::BotKey>,
     pub bots: bool,
     pub aside: bool,
+}
+
+impl SideState {
+    pub(crate) fn dragging_agent(&self, gpui_drag: bool) -> bool {
+        gpui_drag && self.agent_preview.strong_count() > 0
+    }
+
+    pub(crate) fn cancel_agent_drag(&mut self, window: &mut Window, cx: &mut App) {
+        if self.dragging_agent(cx.has_active_drag()) {
+            cx.stop_active_drag(window);
+        }
+        self.agent_preview = Weak::new();
+    }
 }
 
 impl Root {
