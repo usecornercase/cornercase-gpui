@@ -1,6 +1,6 @@
 use gpui::{
-    AnyElement, Context, Div, InteractiveElement, IntoElement, MouseButton, MouseDownEvent, ParentElement,
-    SharedString, Stateful, StatefulInteractiveElement, Styled, div, prelude::FluentBuilder as _, px,
+    Context, Div, InteractiveElement, MouseButton, MouseDownEvent, ParentElement, SharedString, Stateful,
+    StatefulInteractiveElement, Styled, div, prelude::FluentBuilder as _, px,
 };
 
 use super::look::Look;
@@ -132,11 +132,11 @@ impl Root {
         place: Option<String>,
         listing: &ThereListing,
         cx: &mut Context<Self>,
-    ) -> AnyElement {
+    ) -> (Stateful<Div>, SharedString) {
         let ThereAgent { seen, tab, pane, .. } = row.agent;
         let gid = row_id(row);
         let lit = listing.place.as_ref().is_some_and(|shown| row.lit_by(shown));
-        let title = pane.agent_title().unwrap_or_else(|| tab.name.clone());
+        let title = SharedString::from(pane.agent_title().unwrap_or_else(|| tab.name.clone()));
         let line = there_line(row, place, &self.side.look.current, listing.now);
         if seen.pane_note_counts() {
             self.parts.counted.set(true);
@@ -150,10 +150,10 @@ impl Root {
             .when(!seen.linked(), |d| d.opacity(DOWN_OPACITY))
             .child(self.there_fold(row, &gid, cx))
             .child(status_of(seen, (&self.parts.spots, 1.), pane.status.as_deref()))
-            .child(agent_text(title, line, lit))
+            .child(agent_text(title.clone(), line, lit))
             .child(self.there_agent_end(row, listing.card, &gid, cx))
             .on_hover(hover_listener(gid, cx));
-        pick_on_click(with_menu(frame, row, cx), row.agent.place(), cx).into_any_element()
+        (pick_on_click(with_menu(frame, row, cx), row.agent.place(), cx), title)
     }
 
     fn there_fold(&self, row: &ThereRow<'_>, gid: &SharedString, cx: &mut Context<Self>) -> Stateful<Div> {

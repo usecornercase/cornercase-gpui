@@ -331,7 +331,7 @@ const DRAWINGS: &[Drawing] = &[
             "src/sidebar/key.rs",
         ],
         root: &["session", "side", "store", "sidebar_width", "pair_width", "parts"],
-        side: &["hovered", "rename", "there_folds", "look", "sizes", "machine_place", "bot", "bots"],
+        side: &["hovered", "rename", "there_folds", "agent_order", "look", "sizes", "machine_place", "bot", "bots"],
         parts: &["spots", "counted", "store_seen", "sidebar", "orbit_layer"],
     },
     Drawing {

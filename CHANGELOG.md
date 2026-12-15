@@ -2,6 +2,10 @@
 
 Every pull request that changes the app adds a section here for its new version. The section becomes the notes of the GitHub Release and shows up in the window's update dialog, so write it for users.
 
+## 0.1.156
+
+- **Reorder agents in the sidebar.** Drag an agent above or below a sibling. The insertion line shows where it will land, and the window keeps the order as statuses change.
+
 ## 0.1.155
 
 - **Copy from a peek card.** The card that shows a file or a page under the pointer has a copy button before its open buttons: on a file it copies the path as the header shows it, with its lines (`src/app.rs:12-30`); on a page it copies the whole address, not the shortened one in the header.

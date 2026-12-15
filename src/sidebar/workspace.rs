@@ -237,7 +237,7 @@ impl Root {
             return self.render_tab_rows(ws, listing.shown, cx);
         }
         let place = AgentPlace { scope: "agent", place: None, closable: false, tag: None };
-        rows.iter().map(|agent| self.render_agent(agent, listing.shown, &place, cx)).collect()
+        rows.iter().map(|agent| self.render_agent(agent, listing.shown, &place, cx).0.into_any_element()).collect()
     }
 
     fn title_line(&self, ws: &Workspace, look: &WorkspaceLook, end: Div) -> Div {
@@ -287,17 +287,17 @@ impl Root {
         shown: Shown,
         place: &AgentPlace,
         cx: &mut Context<Self>,
-    ) -> AnyElement {
+    ) -> (Stateful<Div>, SharedString) {
         let pane = row.pane;
         let id = pane.id;
         let selected = shown.pane == Some(id);
-        let title = pane.agent_title().unwrap_or_else(|| self.agent_tab_name(row.tab));
+        let title = SharedString::from(pane.agent_title().unwrap_or_else(|| self.agent_tab_name(row.tab)));
         let by = self.started_by(pane.bot.as_deref(), cx);
         let details =
             agent_details(pane, self.account_mark(pane, cx).as_deref(), by.as_deref(), &self.side.look.current);
         let details = place.place.iter().cloned().chain([details]).collect::<Vec<_>>().join(" · ");
         let gid = SharedString::from(format!("{}-{id}", place.scope));
-        ui::row(gid.clone(), selected)
+        let frame = ui::row(gid.clone(), selected)
             .group(gid.clone())
             .gap(px(4.))
             .ml(px(12. * f32::from(u16::try_from(row.depth).unwrap_or(u16::MAX))))
@@ -305,7 +305,7 @@ impl Root {
             .py(px(3.))
             .child(agent_fold(row, place.scope, cx))
             .child(orbits::badge(pane.status.as_deref(), &self.parts.spots, 1.))
-            .child(agent_text(title, details, selected))
+            .child(agent_text(title.clone(), details, selected))
             .child(self.agent_end(row, place, gid.clone(), cx))
             .on_hover(hover_listener(gid, cx))
             .on_mouse_down(
@@ -314,8 +314,8 @@ impl Root {
                     this.open_agent_menu(id, e.position, window, cx);
                 }),
             )
-            .on_click(cx.listener(move |this, _: &ClickEvent, _, _| this.focus_item("pane", id)))
-            .into_any_element()
+            .on_click(cx.listener(move |this, _: &ClickEvent, _, _| this.focus_item("pane", id)));
+        (frame, title)
     }
 
     fn agent_end(&self, row: &AgentRow<'_>, place: &AgentPlace, gid: SharedString, cx: &mut Context<Self>) -> Div {
@@ -411,7 +411,7 @@ fn agent_fold(row: &AgentRow<'_>, scope: &str, cx: &mut Context<Root>) -> Statef
     }))
 }
 
-pub(super) fn name_line(title: String, selected: bool) -> Div {
+pub(super) fn name_line(title: impl Into<SharedString>, selected: bool) -> Div {
     div().child(ui::one_line(title)).text_size(px(12.)).text_color(if selected {
         colours::text()
     } else {
@@ -428,7 +428,7 @@ pub(super) fn agent_lines_in(first: impl IntoElement, details: String, colour: R
     div().flex_1().min_w(px(0.)).flex().flex_col().child(first).child(line)
 }
 
-pub(super) fn agent_text(title: String, details: String, selected: bool) -> Div {
+pub(super) fn agent_text(title: SharedString, details: String, selected: bool) -> Div {
     agent_lines(name_line(title, selected), details)
 }
 
