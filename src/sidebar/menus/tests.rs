@@ -293,6 +293,7 @@ fn the_terminal_keeps_the_live_agent_actions_before_any_loading_paint() {
 fn both_idle_requests_have_show_entries_before_either_role_reports_progress() {
     let mut flows = AgentFlows::default();
     let mut view = startup(3);
+    view.version = "0.13.71".into();
     for tab in &mut view.projects[0].workspaces[1].tabs[1..3] {
         tab.panes[0].status = Some("idle".into());
     }
@@ -313,6 +314,7 @@ fn both_idle_requests_have_show_entries_before_either_role_reports_progress() {
 #[test]
 fn a_member_back_at_the_shell_leaves_recovery_on_the_expanded_lead_in_agents_alone() {
     let mut view = startup(3);
+    view.version = "0.13.71".into();
     let ws = &mut view.projects[0].workspaces[1];
     let shell = &mut ws.tabs[2].panes[0];
     shell.agent = None;

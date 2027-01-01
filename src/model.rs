@@ -157,6 +157,7 @@ pub(crate) struct PaneInfo<Id = u64> {
     pub program: Option<String>,
     pub agent: Option<String>,
     pub status: Option<String>,
+    pub since: Option<String>,
     pub model: Option<String>,
     pub context: Option<u32>,
     pub active: bool,

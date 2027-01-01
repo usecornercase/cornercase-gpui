@@ -1,6 +1,7 @@
 use std::collections::{HashMap, HashSet};
 
 use super::{MachineSeen, PaneInfo, PaneThere, SectionRow, Session, Tab, ThereId, WorkspaceRun};
+use crate::cli::{Feature, Has};
 
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub(crate) enum PaneKey {
@@ -149,6 +150,14 @@ pub(crate) struct AgentFlows {
     requests: HashSet<(u64, u64)>,
 }
 
+fn carries_exit_reports(seen: &MachineSeen) -> bool {
+    seen.workspaces().any(|ws| {
+        let exited = ws.run.as_ref().is_some_and(|run| !run.exited.is_empty());
+        let mut panes = ws.tabs.iter().flat_map(|tab| &tab.panes);
+        exited || panes.any(|pane| pane.status.is_some() && pane.since.as_ref().is_some_and(|s| !s.trim().is_empty()))
+    })
+}
+
 impl AgentFlows {
     pub(crate) fn revision(&self) -> u64 {
         self.revision
@@ -164,34 +173,42 @@ impl AgentFlows {
         }
         let mut previous = std::mem::take(&mut self.teams);
         self.parents.clear();
+        let reports_exits = Feature::FlowExits.on(session.release()) == Has::Yes;
         for ws in session.projects.iter().flat_map(|p| &p.workspaces) {
             let group = Group {
                 workspace: ws.id,
                 branch: ws.branch.as_deref(),
                 tabs: &ws.tabs,
                 run: ws.run.as_ref(),
+                reports_exits,
                 key: PaneKey::Here,
             };
             self.observe(&group, &mut previous, baseline);
         }
+        self.observe_machines(&session.machines, &mut previous, reports_exits);
+        self.drop_seen_requests(session);
+    }
+
+    fn observe_machines(&mut self, linked: &[MachineSeen], previous: &mut HashMap<PaneKey, Team>, relay_exits: bool) {
         let mut machines = HashSet::new();
-        for seen in &session.machines {
+        for seen in linked {
             let identity = (seen.name.clone(), seen.boot.clone());
             let first = !self.machines.contains(&identity);
             machines.insert(identity);
+            let reports_exits = first && relay_exits && carries_exit_reports(seen);
             for ws in seen.workspaces() {
                 let group = Group {
                     workspace: ws.id,
                     branch: ws.branch.as_deref(),
                     tabs: &ws.tabs,
                     run: ws.run.as_ref(),
+                    reports_exits,
                     key: |id| PaneKey::there(seen, id),
                 };
-                self.observe(&group, &mut previous, first);
+                self.observe(&group, previous, first);
             }
         }
         self.machines = machines;
-        self.drop_seen_requests(session);
     }
 
     fn drop_seen_requests(&mut self, session: &Session) {
@@ -220,7 +237,13 @@ impl AgentFlows {
         let prior = previous.remove(&key).filter(|old| old.workspace == workspace);
         let mut team = prior.unwrap_or_else(|| {
             self.next_ticket += 1;
-            Team::new(workspace, lead, baseline, self.next_ticket)
+            let survivors = baseline && !group.reports_exits && members.iter().any(|p| p.agent.is_some());
+            let stage = match (baseline, lead.agent.is_some() || survivors) {
+                (_, false) => Stage::Starting,
+                (true, true) => Stage::Running,
+                (false, true) => Stage::Ready,
+            };
+            Team::new(workspace, stage, self.next_ticket)
         });
         if team.caption.is_none() {
             team.caption = group.branch.filter(|s| !s.trim().is_empty()).map(str::to_owned);
@@ -390,26 +413,21 @@ struct Group<'a, Id, F> {
     branch: Option<&'a str>,
     tabs: &'a [Tab<Id>],
     run: Option<&'a WorkspaceRun>,
+    reports_exits: bool,
     key: F,
 }
 
 impl Team {
-    fn new<Id>(workspace: PaneKey, lead: &PaneInfo<Id>, baseline: bool, ticket: u64) -> Self {
-        let live = lead.agent.is_some();
-        let stage = match (baseline, live) {
-            (_, false) => Stage::Starting,
-            (true, true) => Stage::Running,
-            (false, true) => Stage::Ready,
-        };
+    fn new(workspace: PaneKey, stage: Stage, ticket: u64) -> Self {
         Self {
             workspace,
+            local_fold: stage != Stage::Running,
             stage,
             ticket,
             consent: Vec::new(),
             exited_role: None,
             collapsed: false,
             caption: None,
-            local_fold: !baseline || !live,
             failed: false,
             attention: None,
             waiting: None,

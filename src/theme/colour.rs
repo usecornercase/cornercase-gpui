@@ -80,7 +80,8 @@ fn row_tints(theme: &super::resolve::Theme, colour: Rgba, selected: bool) -> (Rg
     let hover = readable_tint(theme, with_alpha(wash, alpha + 0.06), towards);
     for step in 0_u8..=10 {
         let candidate = mix(hover, towards, f32::from(step) / 10.);
-        if distinct(&row_surfaces(theme, [rest, candidate])) {
+        let surfaces = row_surfaces(theme, [rest, candidate]);
+        if distinct(&surfaces) && readable_row(theme, &surfaces) {
             return (rest, candidate);
         }
     }
@@ -95,13 +96,17 @@ fn distinct(surfaces: &[(&str, Rgba)]) -> bool {
     })
 }
 
-fn readable_tint(theme: &super::resolve::Theme, tint: Rgba, towards: Rgba) -> Rgba {
+fn readable_row(theme: &super::resolve::Theme, surfaces: &[(&'static str, Rgba)]) -> bool {
     let c = &theme.chrome;
+    let reads = |ink| super::contrast::worst(ink, surfaces).1;
+    reads(c.text) >= 4.5 && reads(c.soft) >= 4.5 && reads(c.muted) >= 3.
+}
+
+fn readable_tint(theme: &super::resolve::Theme, tint: Rgba, towards: Rgba) -> Rgba {
     let mut wash = tint;
     for _ in 0..24 {
         let surfaces = row_surfaces(theme, [wash, wash]);
-        let reads = |ink| super::contrast::worst(ink, &surfaces).1;
-        if reads(c.text) >= 4.5 && reads(c.soft) >= 4.5 && reads(c.muted) >= 3. {
+        if readable_row(theme, &surfaces) {
             break;
         }
         wash = mix(wash, towards, 0.12);

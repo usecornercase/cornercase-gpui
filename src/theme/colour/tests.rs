@@ -95,3 +95,12 @@ fn the_selected_purple_rows_done_icon_reads_on_glass_at_rest_and_on_hover() {
         assert!(crate::theme::contrast::worst(ink, pair).1 >= 3.);
     }
 }
+
+#[test]
+fn the_purple_row_in_latte_keeps_its_contrast_when_hover_needs_more_separation() {
+    let mut theme =
+        crate::theme::resolve::resolve("catppuccin-latte", &crate::theme::current::Presets).expect("preset").theme;
+    theme.opacity.ground = 0.92;
+    theme.opacity.cards = 0.3;
+    check_row(&theme, 5, false);
+}

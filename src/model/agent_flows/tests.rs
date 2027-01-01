@@ -100,6 +100,7 @@ fn a_live_baseline_respects_the_server_fold_across_a_reconnect() {
 #[test]
 fn a_missing_agent_waits_until_an_exit_or_removal_and_keeps_consent_visible() {
     let mut s = trace().remove(2);
+    s.version = "0.13.71".into();
     let mut flows = AgentFlows::default();
     let ws = &mut s.projects[0].workspaces[1];
     ws.tabs[1].panes[0].status = Some("waiting".into());
@@ -187,6 +188,7 @@ fn only_the_restarted_server_replaces_its_group_identity() {
 #[test]
 fn two_starts_in_the_same_project_with_the_same_branch_never_capture_a_shell_or_each_other() {
     let mut s = trace().remove(2);
+    s.version = "0.13.71".into();
     s.machines.clear();
     let mut duplicate = s.projects[0].workspaces[1].clone();
     duplicate.id = 88;
@@ -320,6 +322,7 @@ fn leave_shell(ws: &mut crate::model::Workspace) {
 #[test]
 fn a_failed_shell_can_expand_locally_with_late_links_and_reopen() {
     let mut s = trace().remove(2);
+    s.version = "0.13.71".into();
     let mut flows = AgentFlows::default();
     let lead = PaneKey::Here(8);
     leave_shell(&mut s.projects[0].workspaces[1]);
@@ -362,6 +365,7 @@ fn a_consent_notice_can_precede_the_workspace_and_cannot_cross_a_reboot() {
     assert!(flows.details(&lead, "role".into()).starts_with("Waiting for you"));
     let mut restarted = snapshots[2].clone();
     restarted.boot = "different".into();
+    restarted.version = "0.13.71".into();
     flows.reconcile(&restarted);
     assert_eq!(flows.target(&lead, 6), Some(("workspace", 6)));
     assert_eq!(flows.details(&lead, "role".into()), "role");
@@ -483,4 +487,279 @@ fn an_idle_request_can_still_block_a_shell_leader_after_another_members_failure(
     assert_eq!(flows.target(&key, 6), Some(("pane", 9)));
     assert_eq!(flows.status(&key, None), Some("waiting"));
     assert!(flows.details(&key, String::new()).contains("Flow needs attention"));
+}
+
+#[test]
+fn local_survivors_are_accessible_unless_the_snapshot_guarantees_exit_reports() {
+    let mut session = trace().remove(9);
+    session.machines.clear();
+    let lead = &mut session.projects[0].workspaces[1].tabs[0].panes[0];
+    lead.agent = None;
+    lead.status = None;
+    lead.collapsed = false;
+    let key = PaneKey::Here(8);
+    for (release, loading, count) in [("0.13.70", false, 6), ("0.13.71", true, 1), ("", false, 6)] {
+        session.version = release.into();
+        let mut flows = AgentFlows::default();
+        flows.reconcile(&session);
+        assert_eq!(flows.loading(&key), loading, "{release}");
+        assert_eq!(keys(&session, &flows).len(), count, "{release}");
+        assert_eq!(flows.folded(&key, false), loading);
+        assert!(flows.folded(&key, true));
+        assert!(!flows.get(&key).expect("team").failed);
+    }
+}
+
+fn linked_shell(relay: &str, boot: &str) -> (Session, PaneKey) {
+    let mut session = trace().remove(9);
+    session.version = relay.into();
+    session.projects[0].workspaces.pop();
+    let seen = &mut session.machines[0];
+    seen.boot = boot.into();
+    let lead = &mut seen.projects[0].workspaces[1].tabs[0].panes[0];
+    lead.agent = None;
+    lead.status = None;
+    lead.collapsed = false;
+    let key = PaneKey::there(seen, ThereId::heard(7));
+    (session, key)
+}
+
+fn linked_launch(revision: usize) -> Session {
+    let line = fixture!("flows/startup.jsonl").lines().nth(revision - 1).expect("recorded revision");
+    let mut snapshot: serde_json::Value = serde_json::from_str(line).expect("view");
+    snapshot["version"] = "0.14.36".into();
+    snapshot["projects"] = serde_json::json!([]);
+    let tabs = snapshot["machines"][0]["projects"][0]["workspaces"][1]["tabs"].as_array_mut().expect("team");
+    for tab in tabs {
+        let pane = &mut tab["panes"][0];
+        if pane["status"] == "working" {
+            let since = if pane["id"] == 7 { "2027-01-01T18:16:35.261Z" } else { "2027-01-01T18:16:04.931Z" };
+            pane["since"] = since.into();
+        }
+    }
+    serde_json::from_value(snapshot).expect("session with linked statuses")
+}
+
+fn check_placeholder(session: &Session, flows: &AgentFlows, key: &PaneKey) -> u64 {
+    assert_eq!(keys(session, flows).as_slice(), std::slice::from_ref(key));
+    assert_eq!(branch(flows, key).as_deref(), Some("Loading flow…"));
+    assert!(!flows.get(key).expect("team").failed);
+    flows.loading_ticket(key).expect("placeholder")
+}
+
+fn check_linked_fold(session: &Session, flows: &mut AgentFlows, key: &PaneKey) {
+    assert_eq!(keys(session, flows).as_slice(), std::slice::from_ref(key));
+    assert_eq!(branch(flows, key).as_deref(), Some("two"));
+    assert!(flows.folded(key, false));
+    assert!(flows.expand(key));
+    assert_eq!(keys(session, flows).len(), 6);
+}
+
+#[test]
+fn joining_a_linked_launch_with_status_timestamps_waits_for_both_paint_and_leader() {
+    let start = linked_launch(5);
+    let live = linked_launch(10);
+    let key = PaneKey::there(&start.machines[0], ThereId::heard(7));
+    for paint_first in [true, false] {
+        let mut flows = AgentFlows::default();
+        flows.reconcile(&start);
+        let frame = check_placeholder(&start, &flows, &key);
+        if paint_first {
+            assert!(!flows.after_paint(frame));
+            assert!(flows.loading(&key));
+        }
+        flows.reconcile(&live);
+        if !paint_first {
+            assert_eq!(check_placeholder(&live, &flows, &key), frame);
+            assert!(flows.after_paint(frame));
+        }
+        check_linked_fold(&live, &mut flows, &key);
+    }
+}
+
+fn stamp_member(session: &mut Session) {
+    session.machines[0].projects[0].workspaces[1].tabs[1].panes[0].since = Some("2027-01-01T18:16:04.931Z".into());
+}
+
+#[test]
+fn a_status_timestamp_still_needs_a_known_relay_that_reports_exits() {
+    for relay in ["0.13.70", "unknown"] {
+        let (mut session, key) = linked_shell(relay, "remote");
+        stamp_member(&mut session);
+        let mut flows = AgentFlows::default();
+        flows.reconcile(&session);
+        assert!(!flows.loading(&key));
+        assert_eq!(keys(&session, &flows).len(), 6);
+    }
+}
+
+#[test]
+fn only_a_nonblank_timestamp_with_a_status_counts_even_outside_the_run() {
+    let stamp = "2027-01-01T18:16:04.931Z";
+    let cases = [(None, stamp, false), (Some("working"), "  ", false), (Some("working"), stamp, true)];
+    for (status, since, loading) in cases {
+        let (mut session, key) = linked_shell("0.14.36", "remote");
+        let pane = &mut session.machines[0].projects[0].workspaces[0].tabs[0].panes[0];
+        pane.status = status.map(str::to_owned);
+        pane.since = Some(since.into());
+        let mut flows = AgentFlows::default();
+        flows.reconcile(&session);
+        assert_eq!(flows.loading(&key), loading);
+    }
+}
+
+#[test]
+fn an_exit_on_the_observed_team_ends_a_linked_launch_with_status_timestamps() {
+    let mut session = linked_launch(5);
+    let key = PaneKey::there(&session.machines[0], ThereId::heard(7));
+    let mut flows = AgentFlows::default();
+    flows.reconcile(&session);
+    assert!(flows.loading(&key));
+    let ws = &mut session.machines[0].projects[0].workspaces[1];
+    ws.run.as_mut().expect("run").exited.push("orchestrator".into());
+    flows.reconcile(&session);
+    assert!(!flows.loading(&key));
+    assert_eq!(flows.get(&key).expect("team").exited_role.as_deref(), Some("orchestrator"));
+    assert!(flows.expand(&key));
+    assert_eq!(keys(&session, &flows).len(), 6);
+}
+
+#[test]
+fn a_machine_without_proof_of_exit_reports_exposes_survivors_through_old_and_new_relays() {
+    for relay in ["0.13.70", "0.13.71", "0.14.36", "unknown"] {
+        let (mut session, key) = linked_shell(relay, "remote");
+        let mut flows = AgentFlows::default();
+        flows.reconcile(&session);
+        assert_eq!(keys(&session, &flows).len(), 6, "{relay}");
+        assert!(!flows.loading(&key));
+        assert!(!flows.get(&key).expect("team").failed);
+        assert!(flows.loading_ticket(&key).is_none());
+        session.machines[0].projects[0].workspaces[1].tabs[0].panes[0].collapsed = true;
+        flows.reconcile(&session);
+        assert_eq!(keys(&session, &flows), [key]);
+    }
+}
+
+fn another_run_reports_an_exit(session: &mut Session) {
+    let other = &mut session.machines[0].projects[0].workspaces[0];
+    other.run = Some(WorkspaceRun { exited: vec!["peer".into()] });
+}
+
+#[test]
+fn evidence_from_a_different_machine_cannot_hide_a_team() {
+    for evidence in [another_run_reports_an_exit, stamp_member] {
+        check_separate_machines(evidence);
+    }
+}
+
+fn check_separate_machines(evidence: fn(&mut Session)) {
+    let (mut session, key) = linked_shell("0.13.71", "same");
+    let (mut other, _) = linked_shell("0.13.71", "same");
+    evidence(&mut other);
+    let mut machine = other.machines.remove(0);
+    machine.name = "elsewhere".into();
+    session.machines.push(machine);
+    let mut flows = AgentFlows::default();
+    flows.reconcile(&session);
+    assert!(!flows.loading(&key));
+    let other_key = PaneKey::there(&session.machines[1], ThereId::heard(7));
+    assert!(flows.loading(&other_key));
+}
+
+#[test]
+fn an_observed_linked_start_waits_for_the_lead_even_without_exit_evidence() {
+    let snapshots = trace();
+    let mut flows = AgentFlows::default();
+    flows.reconcile(&snapshots[0]);
+    let (session, key) = linked_shell("0.13.70", &snapshots[0].machines[0].boot);
+    flows.reconcile(&session);
+    assert_eq!(keys(&session, &flows).as_slice(), std::slice::from_ref(&key));
+    let ticket = flows.loading_ticket(&key).expect("placeholder");
+    assert!(!flows.after_paint(ticket));
+    flows.reconcile(&session);
+    assert!(flows.loading(&key));
+    flows.reconcile(&snapshots[9]);
+    assert!(!flows.loading(&key));
+    assert!(flows.folded(&key, false));
+}
+
+#[test]
+fn a_linked_exit_in_the_same_snapshot_proves_that_both_servers_report_exits() {
+    let (mut session, key) = linked_shell("0.13.71", "remote");
+    another_run_reports_an_exit(&mut session);
+    let mut flows = AgentFlows::default();
+    flows.reconcile(&session);
+    assert_eq!(keys(&session, &flows).as_slice(), std::slice::from_ref(&key));
+    assert!(flows.loading(&key));
+    let frame = flows.loading_ticket(&key).expect("first paint");
+    assert!(!flows.after_paint(frame));
+    session.machines[0].projects[0].workspaces[1].tabs[0].panes[0].agent = Some("test".into());
+    flows.reconcile(&session);
+    assert!(!flows.loading(&key));
+    assert!(flows.folded(&key, false));
+    assert!(flows.expand(&key));
+    assert_eq!(keys(&session, &flows).len(), 6);
+}
+
+#[test]
+fn a_machine_reboot_uses_only_evidence_in_the_new_snapshot_in_either_order() {
+    for evidence in [another_run_reports_an_exit, stamp_member] {
+        check_reboots(evidence);
+    }
+}
+
+fn check_reboots(evidence: fn(&mut Session)) {
+    let mut flows = AgentFlows::default();
+    for (boot, reports) in [("before", true), ("new", false), ("again", true)] {
+        let (mut session, key) = linked_shell("0.13.71", boot);
+        if reports {
+            evidence(&mut session);
+        }
+        flows.reconcile(&session);
+        assert_eq!(flows.loading(&key), reports);
+        if let Some(frame) = flows.loading_ticket(&key) {
+            assert!(!flows.after_paint(frame));
+        }
+        session.revision += 1;
+        flows.reconcile(&session);
+        assert_eq!(keys(&session, &flows).len(), if reports { 1 } else { 6 });
+        assert_eq!(flows.loading(&key), reports);
+    }
+}
+
+#[test]
+fn late_evidence_keeps_the_choice_and_only_marks_the_affected_team() {
+    for evidence in [another_run_reports_an_exit, stamp_member] {
+        check_late_evidence(evidence);
+    }
+}
+
+fn check_late_evidence(evidence: fn(&mut Session)) {
+    let (mut session, key) = linked_shell("0.13.71", "remote");
+    let mut flows = AgentFlows::default();
+    flows.reconcile(&session);
+    assert_eq!(keys(&session, &flows).len(), 6);
+    evidence(&mut session);
+    flows.reconcile(&session);
+    assert_eq!(keys(&session, &flows).len(), 6);
+    assert!(!flows.get(&key).expect("team").failed);
+    let ws = &mut session.machines[0].projects[0].workspaces[1];
+    ws.run.as_mut().expect("run").exited.push("orchestrator".into());
+    flows.reconcile(&session);
+    assert!(flows.get(&key).expect("team").failed);
+    assert_eq!(keys(&session, &flows).len(), 6);
+}
+
+#[test]
+fn a_new_launch_on_an_older_server_still_waits_for_the_lead() {
+    let snapshots = trace();
+    let mut session = snapshots[2].clone();
+    session.machines.clear();
+    session.version = "0.13.70".into();
+    let mut flows = AgentFlows::default();
+    flows.reconcile(&snapshots[0]);
+    flows.reconcile(&session);
+    let key = PaneKey::Here(8);
+    assert!(flows.loading(&key));
+    assert_eq!(keys(&session, &flows), [key]);
 }

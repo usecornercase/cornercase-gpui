@@ -37,7 +37,7 @@ Asked for on 2026-10-31 ("improve the whole Settings section, the modal, the UI 
 - They are not in Export and Import, which are cornercase's (`config export`). Another window reads the file when it starts.
 - **The Links page works without the server**: when `config --json` fails, the other pages say so, but Links is drawn from the window's own settings alone (`links::alone`), so previews can still be turned off.
 
-- **Appearance › Sidebar** saves Show Projects and Show Workspaces in the same window settings file as Links. Both start on, including when an older file contains only one of them. They apply as soon as the atomic save succeeds, across theme changes and server switches. Sidebar, Show Projects and Show Workspaces find Appearance in either search. A theme export holds colours and shape alone. The switches stay available if reading the server settings fails.
+- **Appearance › Sidebar** saves Show Projects and Show Workspaces in the same window settings file as Links. Both start on, including when an older file contains only one of them. They apply as soon as the atomic save succeeds, across theme changes and server switches. Sidebar, Show Projects and Show Workspaces find Appearance in either search. A theme export can include colours, shape and opacity. The sidebar switches stay out of that file and remain available if reading the server settings fails.
 
 ## Search
 

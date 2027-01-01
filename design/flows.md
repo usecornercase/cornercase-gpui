@@ -4,7 +4,7 @@ Code: `src/panels/flows.rs`, `src/panels/flows/` (personas: `library.rs`, `perso
 
 The Flows sheet shows teams of agents run by an orchestrator (`cornercase flow`): the flows (built in, yours and the project's) and their runs, live. The Flow panel, docked beside the terminal, shows the run of the workspace the window shows. A run shows its team, its plan lit up where the work stands, the messages the team sent each other and the files of its folder; a flow shows its plan, its roles and the actions `cornercase flow` offers.
 
-- **Starting folded** (#418). The shared plan sends `flow run --folded` when every command line and server it needs supports it. The snapshot is authoritative for the row, including a start from a script. A rejected command keeps the dialog's error and creates no row. Leaving the dialog after sending has no effect on a run already taken by the server. An exited role is visible through the group and the workspace's existing Reopen agents action. See `design/sidebar.md` for expansion and the branch caption.
+- **Starting folded** (#418). The shared plan sends `flow run --folded` when every command line and server it needs supports it. The snapshot is authoritative for the row, including a start from a script. A refusal here stays in the dialog. A refusal on a linked machine appears in an error toast. Neither creates a row. Leaving the dialog after sending has no effect on a run already taken by the server. An exited role is visible through the group and the workspace's existing Reopen agents action. See `design/sidebar.md` for expansion and the branch caption.
 
 ## Reading
 
