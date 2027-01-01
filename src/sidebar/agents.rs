@@ -1,4 +1,5 @@
 mod order;
+mod personal;
 
 use std::cell::{Cell, RefCell};
 use std::rc::Rc;
@@ -18,8 +19,11 @@ use crate::model::{AgentRow, Aim, Section, SectionRow, SectionTags, Session, Sho
 use crate::theme::colours;
 use crate::ui;
 
+use crate::model::PaneKey;
 pub(crate) use order::AgentOrder;
-use order::{Edge, PaneKey, Projection, Source};
+use order::{Edge, Projection, Source};
+pub(super) use personal::Badge;
+pub(crate) use personal::{AgentEdit, Personal};
 
 struct AgentDrag {
     source: Source,
@@ -90,8 +94,8 @@ impl Root {
         let order = session.project_order();
         let store = self.store.read(cx);
         let leaving = |aim: &Aim| store.machine_leaving(aim);
-        let rows = session.section_agents(&order, leaving);
-        let attention = folded.then(|| session.section_attention(&order, leaving)).flatten();
+        let rows = session.section_agents(&order, leaving, &self.side.flows);
+        let attention = folded.then(|| session.section_attention(&order, leaving, &self.side.flows)).flatten();
         let list = (!folded).then(|| self.agent_list(session, &rows, cx));
         let title = self.titled(Section::Agents, SectionTags { count: rows.len(), attention }, None, cx);
         let list = list.map(|list| {
@@ -102,7 +106,8 @@ impl Root {
                 .overflow_y_scroll()
                 .child(list)
         });
-        Some(div().flex().flex_col().child(divider()).child(title).children(list))
+        let line = (self.side.look.current.layout() != super::Arrangement::AgentsOnly).then(divider);
+        Some(div().flex().flex_col().children(line).child(title).children(list))
     }
 
     fn agent_list(&self, session: &Session, rows: &[SectionRow<'_>], cx: &mut Context<Self>) -> Div {
@@ -125,6 +130,11 @@ impl Root {
                         self.there_agent(row, with_place.then(|| session.there_place(&row.agent)), &there, cx)
                     }
                 };
+                let key = drag.list.key(at).clone();
+                if self.side.flows.loading(&key) || self.rename_field(&self.agent_edit(key, "section-agent")).is_some()
+                {
+                    return frame.0.child(drag.measure(at));
+                }
                 drag_agent(frame, at, &drag, cx)
             }))
             .child(drag.line())
@@ -148,16 +158,52 @@ impl Root {
         self.render_agent(row, shown, &place, cx)
     }
 
+    pub(super) fn agent_edit_visible(&self, edit: &AgentEdit, cx: &gpui::App) -> bool {
+        if self.side.bots || self.side.flows.loading(&edit.key) {
+            return false;
+        }
+        let Some(session) = self.session.as_ref() else {
+            return false;
+        };
+        let shown = self.section_folds(cx).unwrap_or_default();
+        let look = &self.side.look.current;
+        if edit.scope == "section-agent" {
+            if !look.agents() || shown.agents {
+                return false;
+            }
+            let leaving = |aim: &Aim| self.store.read(cx).machine_leaving(aim);
+            let visible = session.section_agents(&session.project_order(), leaving, &self.side.flows);
+            return visible.iter().any(|r| PaneKey::from(r) == edit.key);
+        }
+        let PaneKey::Here(id) = edit.key else {
+            return false;
+        };
+        if look.sidebar_tabs() || !look.visibility.1 {
+            return false;
+        }
+        let allowed = |project: &crate::model::Project| match look.layout() {
+            super::Arrangement::Tree => {
+                !shown.projects
+                    && !project.collapsed
+                    && !session.groups.iter().any(|g| Some(g.id) == project.group && g.collapsed)
+            }
+            _ => !shown.workspaces && self.listing(session).shown.project == Some(project.id),
+        };
+        let open =
+            session.projects.iter().filter(|p| allowed(p)).flat_map(|p| &p.workspaces).filter(|ws| !ws.collapsed);
+        open.flat_map(|ws| ws.sidebar_rows(&self.side.flows)).any(|row| row.pane.id == id)
+    }
+
     fn drop_agent(&mut self, drag: &AgentDrag, target: &PaneKey, cx: &mut Context<Self>) {
         if self.side.bots
-            || !self.side.look.current.agents_section
+            || !self.side.look.current.agents()
             || self.section_folds(cx).is_some_and(|folds| folds.agents)
         {
             return;
         }
         let Some(session) = self.session.as_ref() else { return };
         let store = self.store.read(cx);
-        let rows = session.section_agents(&session.project_order(), |aim| store.machine_leaving(aim));
+        let rows = session.section_agents(&session.project_order(), |aim| store.machine_leaving(aim), &self.side.flows);
         let list = self.side.agent_order.project(&session.boot, &rows);
         if self.side.agent_order.move_agent(&list, &drag.source, target) {
             cx.notify();

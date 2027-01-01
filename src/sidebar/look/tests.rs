@@ -166,3 +166,32 @@ fn a_blank_setup_script_counts_as_none() {
     let look = scripts(r#"{"folder":"/code/shop","project":7,"setup":"  \n"}"#);
     assert!(!look.has_setup(&project(7, "/code/shop"), None));
 }
+
+#[test]
+fn visibility_survives_a_config_refresh_and_restores_the_server_layout() {
+    for arrangement in
+        [Arrangement::Tree, Arrangement::ProjectsOnTop, Arrangement::WorkspacesOnTop, Arrangement::SideBySide]
+    {
+        for tabs in [true, false] {
+            check_visibility(arrangement, tabs);
+        }
+    }
+}
+
+fn check_visibility(arrangement: Arrangement, tabs: bool) {
+    for section in [true, false] {
+        let mut look = Look { arrangement, tabs_in_sidebar: tabs, agents_section: section, ..Look::default() };
+        for (p, w, layout) in [
+            (true, false, Arrangement::ProjectsOnly),
+            (false, true, Arrangement::WorkspacesOnly),
+            (false, false, Arrangement::AgentsOnly),
+            (true, true, arrangement),
+        ] {
+            let prefs = crate::prefs::Prefs { show_projects: p, show_workspaces: w, ..Default::default() };
+            look.follow_visibility(&prefs);
+            assert_eq!(look.layout(), layout);
+            assert_eq!(look.agents(), section || !p || !w);
+            assert_eq!(look.sidebar_tabs(), tabs && w);
+        }
+    }
+}

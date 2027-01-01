@@ -83,6 +83,7 @@ pub(crate) struct ThereWorkspace {
     pub branch: Option<String>,
     pub worktree: bool,
     pub closed_agents: Option<usize>,
+    pub run: Option<crate::model::WorkspaceRun>,
     pub tabs: Vec<Tab<ThereId>>,
 }
 

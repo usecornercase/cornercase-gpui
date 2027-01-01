@@ -15,6 +15,7 @@ fn a_server_has_each_gated_feature_from_the_release_that_brought_it() {
         (Feature::FlowCloseWhenMerged, 33),
         (Feature::QueueResults, 51),
         (Feature::FlowFreeBuilds, 64),
+        (Feature::FlowExits, 71),
         (Feature::Bots, 77),
         (Feature::BotRoutines, 85),
         (Feature::BotSetup, 89),
@@ -139,4 +140,19 @@ fn bot_asks_came_in_0_13_101() {
     assert_eq!(releases.lacks(Feature::BotAsks), Some(Lacks::ThisComputer(Some(Version::new(0, 13, 100)))));
     let newer = Releases { here: Release::Read(Some(Version::new(0, 13, 101))), ..releases };
     assert_eq!(newer.lacks(Feature::BotAsks), None);
+}
+
+#[test]
+fn starting_a_flow_folded_requires_every_release_to_be_known_and_new_enough() {
+    let v = |patch| Some(Version::new(0, 14, patch));
+    let mut releases = Releases { server: v(14), here: Release::Read(v(14)), machine: None };
+    assert!(releases.start_folded());
+    for older in [v(13), None] {
+        assert!(!Releases { here: Release::Read(older), ..releases }.start_folded());
+        assert!(!Releases { server: older, ..releases }.start_folded());
+        assert!(!Releases { machine: Some(("lab", older)), ..releases }.start_folded());
+    }
+    releases.machine = Some(("lab", v(15)));
+    assert!(releases.start_folded());
+    assert!(!Releases { here: Release::Unread, ..releases }.start_folded());
 }

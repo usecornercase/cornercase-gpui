@@ -120,3 +120,17 @@ fn the_agents_title_keeps_its_count_open_and_folded_whatever_counts_says() {
         assert_eq!(figures, shown(Some(2), None), "folded {folded}");
     }
 }
+
+#[test]
+fn only_visible_open_lists_share_space_with_agents() {
+    for (arrangement, open, closed) in [
+        (Arrangement::ProjectsOnly, folds(false, true, false), folds(true, false, false)),
+        (Arrangement::WorkspacesOnly, folds(true, false, false), folds(false, true, false)),
+    ] {
+        assert_eq!(agents_room(arrangement, open), AgentsRoom::Split);
+        assert_eq!(agents_room(arrangement, closed), AgentsRoom::Rest);
+        assert!(!Room::of(arrangement, folds(false, false, false), true).stack_drags);
+    }
+    assert_eq!(agents_room(Arrangement::AgentsOnly, folds(false, false, false)), AgentsRoom::Rest);
+    assert_eq!(agents_room(Arrangement::AgentsOnly, folds(false, false, true)), AgentsRoom::Title);
+}

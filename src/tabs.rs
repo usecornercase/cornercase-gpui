@@ -220,7 +220,7 @@ impl Root {
         self.parts.tab_spots.clear();
         let rest = self.keys_rest(cx);
         let group = frame::claimed(self.tab_group(cx), Frame::read(window, Os::CURRENT), &rest);
-        let watched = tabs_in_row(self.side.look.current.tabs_in_sidebar, self.side.aside);
+        let watched = tabs_in_row(self.side.look.current.sidebar_tabs(), self.side.aside);
         let root = div().size_full().flex().items_center().child(group);
         let root = root.when(watched, |d| d.child(strip::watcher(&self.side.strip, self.parts.tabs.entity_id())));
         Drawn { element: root.into_any_element(), counted: false }
@@ -228,7 +228,7 @@ impl Root {
 
     fn tab_group(&self, cx: &mut Context<Self>) -> Div {
         let group = div().flex().items_center().min_w_0().gap(px(STRIP_GAP)).overflow_hidden();
-        if !tabs_in_row(self.side.look.current.tabs_in_sidebar, self.side.aside) {
+        if !tabs_in_row(self.side.look.current.sidebar_tabs(), self.side.aside) {
             return group;
         }
         group.child(self.scrolled_tabs(cx)).when(self.machine.is_none(), |d| d.child(new_tab_button(cx)))

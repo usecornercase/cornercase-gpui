@@ -40,9 +40,10 @@ impl Room {
     pub(super) fn of(arrangement: Arrangement, folds: SectionFolds, agents_section: bool) -> Self {
         let stacked = matches!(arrangement, Arrangement::ProjectsOnTop | Arrangement::WorkspacesOnTop);
         let lists_open = match arrangement {
-            Arrangement::Tree => !folds.projects,
+            Arrangement::Tree | Arrangement::ProjectsOnly => !folds.projects,
+            Arrangement::AgentsOnly => false,
+            Arrangement::WorkspacesOnly | Arrangement::SideBySide => !folds.workspaces,
             Arrangement::ProjectsOnTop | Arrangement::WorkspacesOnTop => !(folds.projects && folds.workspaces),
-            Arrangement::SideBySide => !folds.workspaces,
         };
         Self {
             stack_drags: stacked && !folds.projects && !folds.workspaces,

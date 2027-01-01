@@ -218,23 +218,12 @@ impl Root {
         let focus = cx.focus_handle();
         window.focus(&focus);
         let (tx, mut rx) = unbounded::<Msg>();
-        let errors = tx.clone();
-        let moved = tx.clone();
-        let queue = Queue::new(
-            move |e| {
-                let _ = errors.unbounded_send(Msg::Error(e));
-            },
-            move || {
-                let _ = moved.unbounded_send(Msg::ViewMoved);
-            },
-        );
-        let store = Store::init(queue.clone(), cx);
+        let choices = crate::store::Choices::default();
+        let queue = connection::window_queue(&tx, choices.clone());
+        let store = Store::init(queue.clone(), choices, cx);
         crate::panels::browser::follow_store(&store, cx);
         let notifier = cx.new(|cx| Notifier::new(store.clone(), window, cx));
-        cx.observe(&notifier, |this, _, cx| this.chips_moved(cx)).detach();
-        if let Some(updater) = self_update::entity(cx) {
-            cx.observe(&updater, |this, _, cx| this.chips_moved(cx)).detach();
-        }
+        Self::follow_notices(&notifier, cx);
         cx.spawn(async move |this, cx| {
             while let Some(msg) = rx.next().await
                 && this.update(cx, |this, cx| this.handle(msg, cx)).is_ok()
@@ -246,6 +235,7 @@ impl Root {
         Self::follow_activation(window, cx);
         let parts = Parts::new(&cx.weak_entity(), cx);
         let mut root = Self::fresh((focus, cx.focus_handle()), (store, notifier, tx, queue), parts);
+        root.side.look.current.follow_visibility(&root.store.read(cx).prefs);
         Self::follow_parts(cx);
         kept.apply(&mut root);
         root.start(cx);
@@ -274,6 +264,20 @@ impl Root {
         self.take_bot_menu(window, cx);
     }
 
+    fn follow_notices(notifier: &Entity<Notifier>, cx: &mut Context<Self>) {
+        cx.observe(notifier, |this, _, cx| this.chips_moved(cx)).detach();
+        if let Some(updater) = self_update::entity(cx) {
+            cx.observe(&updater, |this, _, cx| this.chips_moved(cx)).detach();
+        }
+        cx.subscribe(notifier, |this, _, request: &notify::FlowConsent, cx| {
+            if let Some(session) = this.session.as_ref().filter(|s| s.boot == request.boot) {
+                this.side.flows.consent(session, request.workspace, &request.panes);
+                cx.notify();
+            }
+        })
+        .detach();
+    }
+
     fn store_changed(&mut self, store: &Entity<Store>, window: &mut Window, cx: &mut Context<Self>) {
         if let Some(target) = store.update(cx, |s, _| s.switch_to.take()) {
             self.switch(target, window, cx);
@@ -281,6 +285,7 @@ impl Root {
         }
         self.take_asks(store, window, cx);
         let to_terminal = store.update(cx, |s, _| std::mem::take(&mut s.keys_to_terminal));
+        self.side.look.current.follow_visibility(&store.read(cx).prefs);
         self.follow_place(store, window, cx);
         self.follow_link(cx);
         let now = {
@@ -451,6 +456,7 @@ impl Root {
     }
 
     fn drop_connection(&mut self, conn: Conn, cx: &mut Context<Self>) {
+        self.side.flow_focus.cancel();
         self.own.close();
         self.own.has_frame = false;
         self.conn = conn;
@@ -482,7 +488,10 @@ impl Root {
             Msg::Copied(Board::Primary, text) => desktop::write_primary(&text, cx),
             Msg::Elsewhere(path) => self.store.update(cx, |s, cx| s.copy_elsewhere(path, cx)),
             Msg::Folded(fold, collapsed, error) => self.fold_answered(fold, collapsed, error.as_deref(), cx),
-            Msg::ViewMoved => self.store.update(cx, Store::show_local),
+            Msg::ViewMoved => {
+                self.store.update(cx, Store::show_local);
+                self.check_flow_focus(None, cx);
+            }
         }
         cx.notify();
     }
@@ -515,6 +524,8 @@ impl Root {
     fn session_arrived(&mut self, mut session: Session, cx: &mut Context<Self>) {
         self.side.folds.apply(&mut session);
         self.side.agent_order.reconcile(&session);
+        self.side.personal.reconcile(&session);
+        self.side.flows.reconcile(&session);
         self.conn = Conn::Connected;
         self.give_palette();
         self.came_up = true;
@@ -539,6 +550,7 @@ impl Root {
             cx.notify();
         });
         self.session.set(Some(session));
+        self.check_flow_focus(None, cx);
         self.drop_drags_without_tab();
         self.publish_tab(cx);
         self.follow_look(cx);
@@ -791,7 +803,7 @@ impl Root {
 }
 
 fn sidebar_width(root: &mut Root) -> &mut Split {
-    if root.side.look.current.arrangement == Arrangement::SideBySide {
+    if root.side.look.current.layout() == Arrangement::SideBySide {
         return &mut root.pair_width;
     }
     &mut root.sidebar_width

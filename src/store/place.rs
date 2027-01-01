@@ -1,6 +1,6 @@
 use gpui::Context;
 
-use super::Store;
+use super::{Choices, Store};
 use crate::model::MachinePlace;
 use crate::model::bots::{BotKey, Offer};
 use crate::model::place::{Moved, Showing};
@@ -10,6 +10,23 @@ pub(super) struct Places {
     pub(super) showing: Showing,
     pub(super) last_bot: Option<BotKey>,
     back: Option<MachinePlace>,
+}
+
+impl Choices {
+    pub(crate) fn select(&self, before: Showing, moved: Moved) -> Showing {
+        let changed = match &moved {
+            Moved::Machine(place) => {
+                before.machine().is_none_or(|old| !old.same_workspace(place) || old.tab != place.tab)
+            }
+            Moved::Bot(key) => before.bot() != Some(key),
+            Moved::Bots => before != Showing::Bots,
+            _ => false,
+        };
+        if changed {
+            self.moved();
+        }
+        before.after(moved)
+    }
 }
 
 impl Store {
@@ -37,7 +54,7 @@ impl Store {
         let before = self.shown_bot().cloned();
         let left = std::mem::take(&mut self.places.showing);
         let from = left.machine().cloned();
-        self.places.showing = left.after(moved);
+        self.places.showing = self.choices.select(left, moved);
         if !self.shows_bots() {
             self.places.back = None;
         } else if from.is_some() {

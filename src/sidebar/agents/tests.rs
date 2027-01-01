@@ -53,7 +53,7 @@ fn session() -> Session {
 }
 
 fn rows(session: &Session) -> Vec<SectionRow<'_>> {
-    session.section_agents(&session.project_order(), |_| false)
+    session.section_agents(&session.project_order(), |_| false, &crate::model::agent_flows::AgentFlows::default())
 }
 
 fn there(session: &Session, name: &str, pane: u64) -> PaneKey {
@@ -190,7 +190,11 @@ fn an_agent_in_a_leaving_workspace_cannot_supply_a_drop_endpoint() {
     move_agent(&mut order, &session, &leaving, &here);
     let list = order.project(&session.boot, &rows(&session));
     let drag = source(&list, &leaving);
-    let filtered = session.section_agents(&session.project_order(), |aim| aim.workspace == ThereId::heard(7));
+    let filtered = session.section_agents(
+        &session.project_order(),
+        |aim| aim.workspace == ThereId::heard(7),
+        &crate::model::agent_flows::AgentFlows::default(),
+    );
     let filtered_list = order.project(&session.boot, &filtered);
     assert!(!order.move_agent(&filtered_list, &drag, &here));
     assert!(!order.move_agent(&filtered_list, &source(&list, &here), &leaving));
@@ -206,7 +210,11 @@ fn a_failed_close_restores_hidden_agents_to_their_slots_after_a_visible_swap() {
     let leaving = there(&session, "vps", 9);
     let mut order = AgentOrder::default();
     move_agent(&mut order, &session, &leaving, &here);
-    let filtered = session.section_agents(&session.project_order(), |aim| aim.workspace == ThereId::heard(7));
+    let filtered = session.section_agents(
+        &session.project_order(),
+        |aim| aim.workspace == ThereId::heard(7),
+        &crate::model::agent_flows::AgentFlows::default(),
+    );
     let filtered_list = order.project(&session.boot, &filtered);
     assert!(order.move_agent(&filtered_list, &source(&filtered_list, &here), &other));
     order.reconcile(&session);
@@ -306,4 +314,30 @@ fn a_closed_agent_loses_its_saved_position() {
     local_pane(&mut session, 9).agent = Some("claude".into());
     let list = order.project(&session.boot, &rows(&session));
     assert_eq!(list.key(*list.rows.last().expect("last agent")), &PaneKey::Here(9));
+}
+
+#[test]
+fn the_same_drag_slot_turns_from_loading_to_a_group_at_its_saved_position() {
+    let trace = fixture!("flows/startup.jsonl");
+    let mut order = AgentOrder::default();
+    let mut flows = crate::model::agent_flows::AgentFlows::default();
+    for line in trace.lines() {
+        let session: Session = serde_json::from_str(line).expect("a session");
+        flows.reconcile(&session);
+        order.reconcile(&session);
+        let rows = session.section_agents(&session.project_order(), |_| false, &flows);
+        if rows.len() != 2 {
+            continue;
+        }
+        let list = order.project(&session.boot, &rows);
+        let first = list.key(list.rows[0]);
+        if order.revision() == 0 {
+            assert_eq!(first, &PaneKey::Here(8));
+            assert!(order.move_agent(&list, &list.source(1), first));
+        } else {
+            assert!(matches!(first, PaneKey::There(_)));
+            assert_eq!(list.key(list.rows[1]), &PaneKey::Here(8));
+        }
+    }
+    assert_eq!(order.revision(), 1);
 }

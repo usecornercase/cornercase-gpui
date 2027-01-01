@@ -34,13 +34,28 @@ pub(crate) enum LongLines {
     Wrap,
 }
 
-#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default)]
 pub(crate) struct Prefs {
     pub open_links: OpenLinks,
     pub preview_pages: PreviewPages,
     pub cornercase_bin: Option<String>,
     pub long_lines: LongLines,
+    pub show_projects: bool,
+    pub show_workspaces: bool,
+}
+
+impl Default for Prefs {
+    fn default() -> Self {
+        Self {
+            open_links: OpenLinks::default(),
+            preview_pages: PreviewPages::default(),
+            cornercase_bin: None,
+            long_lines: LongLines::default(),
+            show_projects: true,
+            show_workspaces: true,
+        }
+    }
 }
 
 impl Prefs {
@@ -58,9 +73,14 @@ impl Prefs {
     pub(crate) fn with(&self, key: &str, value: &str) -> Result<Prefs> {
         let mut values = self.values();
         let Some(slot) = values.get_mut(key) else { bail!("this app has no setting {key}") };
-        *slot = Value::String(value.to_string());
+        let wanted = if slot.is_boolean() {
+            Value::Bool(value.parse().context("expected true or false")?)
+        } else {
+            Value::String(value.to_owned())
+        };
+        *slot = wanted.clone();
         let changed: Prefs = serde_json::from_value(Value::Object(values))?;
-        if changed.values().get(key) != Some(&Value::String(value.to_string())) {
+        if changed.values().get(key) != Some(&wanted) {
             bail!("{value} is not a value of {key}");
         }
         Ok(changed)

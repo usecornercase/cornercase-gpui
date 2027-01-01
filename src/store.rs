@@ -1,5 +1,6 @@
 use std::fmt::Display;
 use std::sync::Arc;
+use std::sync::atomic::{AtomicU64, Ordering};
 
 use futures::StreamExt as _;
 use futures::channel::{mpsc, oneshot};
@@ -60,6 +61,36 @@ fn shell_quote(text: &str) -> String {
     format!("'{}'", text.replace('\'', r"'\''"))
 }
 
+#[derive(Clone, Default)]
+pub(crate) struct Choices(Arc<AtomicU64>);
+
+impl Choices {
+    pub(crate) fn current(&self) -> u64 {
+        self.0.load(Ordering::Relaxed)
+    }
+
+    pub(crate) fn moved(&self) {
+        self.0.fetch_add(1, Ordering::Relaxed);
+    }
+
+    pub(crate) fn dispatch_job(&self, args: &[String]) -> bool {
+        if !cli::moves_view(args) {
+            return false;
+        }
+        self.moved();
+        true
+    }
+
+    pub(crate) fn dock(&self, dock: &mut Option<PanelKind>, next: Option<PanelKind>) -> bool {
+        if next.is_none() && dock.is_none() {
+            return false;
+        }
+        *dock = next;
+        self.moved();
+        true
+    }
+}
+
 pub(crate) struct Store {
     pub session: Option<Session>,
     pub view_id: Option<u64>,
@@ -71,6 +102,7 @@ pub(crate) struct Store {
     placing: run_on::Placing,
     tunnels: tunnels::Tunnels,
     there: ThereState,
+    pub(crate) choices: Choices,
     pub dock: Option<PanelKind>,
     pub sheet: Option<PanelKind>,
     pub peeking: bool,
@@ -126,8 +158,13 @@ struct GlobalStore(Entity<Store>);
 impl Global for GlobalStore {}
 
 impl Store {
-    pub(crate) fn init(queue: Queue, cx: &mut App) -> Entity<Store> {
-        let store = cx.new(|_| Store {
+    pub(crate) fn init(queue: Queue, choices: Choices, cx: &mut App) -> Entity<Store> {
+        let store = cx.new(|_| Self::fresh(queue, choices));
+        Self::publish(store, cx)
+    }
+
+    fn fresh(queue: Queue, choices: Choices) -> Self {
+        Self {
             session: None,
             view_id: None,
             queue,
@@ -138,6 +175,7 @@ impl Store {
             placing: run_on::Placing::default(),
             tunnels: tunnels::Tunnels::default(),
             there: ThereState::default(),
+            choices,
             dock: None,
             sheet: None,
             peeking: false,
@@ -165,8 +203,7 @@ impl Store {
             list_moves: ListMoves::default(),
             next_toast: 1,
             app_stream: None,
-        });
-        Self::publish(store, cx)
+        }
     }
 
     fn publish(store: Entity<Store>, cx: &mut App) -> Entity<Store> {
@@ -268,12 +305,14 @@ impl Store {
         }
     }
 
-    pub(crate) fn with_view(&self, mut args: Vec<String>) -> Vec<String> {
-        if let Some(id) = self.view_id {
-            args.push("--view".into());
-            args.push(id.to_string());
-        }
-        args
+    pub(crate) fn with_view(&self, args: Vec<String>) -> Vec<String> {
+        scoped_to(self.view_id, args)
+    }
+
+    pub(crate) fn job_with_view(&self, args: Vec<String>) -> Vec<String> {
+        let scoped = self.with_view(args);
+        self.choices.dispatch_job(&scoped);
+        scoped
     }
 
     pub(crate) fn act(&self, args: Vec<String>) {
@@ -386,6 +425,13 @@ impl Store {
         }
     }
 
+    fn start_view_job(&mut self, busy: Busy, args: &[String], cx: &mut Context<Self>) -> u64 {
+        if self.choices.dispatch_job(args) {
+            self.show_local(cx);
+        }
+        self.start_job(busy, cx)
+    }
+
     pub(crate) fn start_job(&mut self, busy: Busy, cx: &mut Context<Self>) -> u64 {
         cx.spawn(async move |this, cx| {
             cx.background_executor().timer(jobs::SHOW_AFTER).await;
@@ -414,10 +460,7 @@ impl Store {
     }
 
     pub(crate) fn run_aside(&mut self, busy: Busy, args: Vec<String>, cx: &mut Context<Self>) {
-        if cli::moves_view(&args) {
-            self.show_local(cx);
-        }
-        let id = self.start_job(busy, cx);
+        let id = self.start_view_job(busy, &args, cx);
         run_job(cx, id, args, |this, result, cx| {
             if let Err(e) = result {
                 this.toast(e.to_string(), ToastKind::Error, cx);
@@ -463,7 +506,7 @@ impl Store {
             return;
         }
         let was_shown = self.dock == Some(kind);
-        self.dock = if was_shown { None } else { Some(kind) };
+        self.choices.dock(&mut self.dock, (!was_shown).then_some(kind));
         self.shown_again(kind, was_shown, cx);
         cx.notify();
     }
@@ -491,7 +534,7 @@ impl Store {
 
     pub(crate) fn show_run(&mut self, cx: &mut Context<Self>) {
         self.sheet = None;
-        self.dock = Some(PanelKind::Flow);
+        self.choices.dock(&mut self.dock, Some(PanelKind::Flow));
         cx.notify();
     }
 
@@ -516,7 +559,7 @@ impl Store {
     }
 
     pub(crate) fn close_dock(&mut self, cx: &mut Context<Self>) -> bool {
-        let closed = self.dock.take().is_some();
+        let closed = self.choices.dock(&mut self.dock, None);
         if closed {
             cx.notify();
         }
@@ -543,7 +586,7 @@ impl Store {
     pub(crate) fn open(&mut self, kind: PanelKind, cx: &mut Context<Self>) {
         if kind.docked() {
             let was_shown = self.dock == Some(kind);
-            self.dock = Some(kind);
+            self.choices.dock(&mut self.dock, Some(kind));
             self.shown_again(kind, was_shown, cx);
             cx.notify();
         } else {
@@ -632,6 +675,14 @@ fn detect_openers(cx: &mut Context<Store>) {
     .detach();
 }
 
+pub(crate) fn scoped_to(view: Option<u64>, mut args: Vec<String>) -> Vec<String> {
+    if let Some(id) = view {
+        args.push("--view".into());
+        args.push(id.to_string());
+    }
+    args
+}
+
 pub(crate) fn args(parts: &[&str]) -> Vec<String> {
     parts.iter().map(|s| (*s).to_string()).collect()
 }
@@ -658,17 +709,8 @@ pub(crate) fn run_busy<T: 'static>(
     args: Vec<String>,
     then: impl FnOnce(&mut T, anyhow::Result<String>, &mut Context<T>) + 'static,
 ) {
-    let id = start_view_job(cx, busy, &args);
+    let id = Store::get(cx).update(cx, |s, cx| s.start_view_job(busy, &args, cx));
     run_job(cx, id, args, then);
-}
-
-fn start_view_job<T: 'static>(cx: &mut Context<T>, busy: Busy, args: &[String]) -> u64 {
-    Store::get(cx).update(cx, |s, cx| {
-        if cli::moves_view(args) {
-            s.show_local(cx);
-        }
-        s.start_job(busy, cx)
-    })
 }
 
 pub(crate) fn run_on<T: 'static>(
@@ -718,7 +760,7 @@ pub(crate) fn run_partial_on_busy<T: 'static>(
     args: Vec<String>,
     then: impl FnOnce(&mut T, anyhow::Result<String>, &mut Context<T>) + 'static,
 ) {
-    let id = start_view_job(cx, busy, &args);
+    let id = Store::get(cx).update(cx, |s, cx| s.start_view_job(busy, &args, cx));
     let job = (Store::get(cx), id);
     run_with(cx, Some(job), move || cli::run_partial_on(&target, &args), then);
 }

@@ -57,3 +57,57 @@ fn a_rename_ended_by_its_bot_leaving_takes_the_keys_only_if_its_field_had_them()
     assert_eq!(gone_end(false, true), GoneEnd::Leave);
     assert_eq!(gone_end(false, false), GoneEnd::Leave);
 }
+
+#[test]
+fn confirming_the_automatic_value_makes_a_local_name_and_blank_resets_it() {
+    let edit = super::super::agents::AgentEdit::sample();
+    let what = Renaming::Agent(edit.clone());
+    let saved = |text| renamed(what.clone(), "Current", text);
+    assert_eq!(saved("Current"), Some(Renamed::Agent(edit.clone(), "Current".into())));
+    assert_eq!(saved("  🪴 日本語  "), Some(Renamed::Agent(edit.clone(), "🪴 日本語".into())));
+    assert_eq!(saved("  "), Some(Renamed::Agent(edit, String::new())));
+}
+
+#[test]
+fn changing_an_agent_label_does_not_send_a_tab_rename() {
+    let edit = super::super::agents::AgentEdit::sample();
+    let draft = Renaming::Agent(edit.clone());
+    let saved = renamed(draft, "First", "  日本語 🐾  ");
+    assert_eq!(saved, Some(Renamed::Agent(edit, "日本語 🐾".into())));
+}
+
+#[test]
+fn a_blur_discards_the_draft_and_a_late_submit_cannot_undo_a_reset_or_end_the_next_edit() {
+    let mut names = super::super::agents::Personal::default();
+    let line = crate::test_util::fixture!("flows/startup.jsonl").lines().nth(9).expect("live");
+    names.reconcile(&serde_json::from_str(line).expect("session"));
+    let key = crate::model::PaneKey::Here(8);
+    let edit = names.edit(key.clone(), "section-agent");
+    names.rename(&edit, "Pinned");
+    let title = |names: &super::super::agents::Personal| names.title(&key, || "Now automatic".into()).to_string();
+    assert_eq!(title(&names), "Pinned");
+    let draft = |field| Rename { what: Renaming::Agent(edit.clone()), field, initial: "Pinned".into(), _blur: None };
+    let mut active = Some(draft(41));
+    let old = |field: &u64| *field == 41;
+    let text = |_: &u64| "Discard me".to_owned();
+    assert_eq!(finish_draft(&mut active, old, EndEdit::Blur, text), Some((None, false)));
+    assert!(active.is_none());
+    names.rename(&edit, "");
+    assert_eq!(finish_draft(&mut active, old, EndEdit::Submit, text), None);
+    assert_eq!(title(&names), "Now automatic");
+}
+
+#[test]
+fn the_previous_fields_blur_and_submit_leave_the_new_draft_and_its_focus_alone() {
+    let edit = super::super::agents::AgentEdit::sample();
+    let mut active =
+        Some(Rename { what: Renaming::Agent(edit.clone()), field: 42, initial: "Auto".into(), _blur: None });
+    let old = |field: &u64| *field == 41;
+    let text = |_: &u64| "Discard me".to_owned();
+    assert_eq!(finish_draft(&mut active, old, EndEdit::Blur, text), None);
+    assert_eq!(finish_draft(&mut active, old, EndEdit::Submit, text), None);
+    assert_eq!(active.as_ref().map(|r| r.field), Some(42));
+    let sent = finish_draft(&mut active, |id| *id == 42, EndEdit::Submit, |_| "New".into());
+    assert_eq!(sent, Some((Some(Renamed::Agent(edit, "New".into())), true)));
+    assert!(active.is_none());
+}

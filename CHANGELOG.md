@@ -2,6 +2,12 @@
 
 Every pull request that changes the app adds a section here for its new version. The section becomes the notes of the GitHub Release and shows up in the window's update dialog, so write it for users.
 
+## 0.1.157
+
+- **Give agents names and colours.** Use ⋯ on an agent here or on another machine to rename its row or choose a background colour in this window. Clear either choice from the same menu.
+- **See a flow start in one row.** Agents shows “Loading flow…” as soon as the team appears, then the folded group. Its branch identifies the group while the agents update their titles. Expand it to see the roles.
+- **Make room for Agents.** Settings › Appearance › Sidebar remembers Show Projects and Show Workspaces separately. Hide either list or both and get them back from the gear.
+
 ## 0.1.156
 
 - **Reorder agents in the sidebar.** Drag an agent above or below a sibling. The insertion line shows where it will land, and the window keeps the order as statuses change.

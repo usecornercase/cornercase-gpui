@@ -1,21 +1,26 @@
+use std::collections::BTreeSet;
+
 use gpui::{App, Context, Pixels, Point, SharedString, Window};
 
 use super::actions::{into_group, ungroup};
 use super::look::Look;
 use super::workspace::plural;
 use super::{Fold, Target, cmd, forms};
-use crate::app::Root;
-use crate::cli;
+use crate::app::{Conn, Root};
+use crate::cli::{self, Version};
 use crate::context_menu::{Entry, act, act_busy, danger, item, resting, submenu};
 use crate::dialogs;
+use crate::model::agent_flows::{AgentFlows, Team};
 use crate::model::bots::Making;
-use crate::model::{PaneInfo, Project, PullRequest, Reopen, Session, Workspace};
+use crate::model::machines::seen::ACTS_BOOT_SINCE;
+use crate::model::{PaneInfo, PaneKey, Project, PullRequest, Reopen, Session, Workspace};
 use crate::panels::PanelKind;
 use crate::panels::files::open::{self, Found, Opening};
 use crate::panels::flows::{FlowStart, start_flow};
 use crate::panels::plugins::{Group, Run, Spot, run_action};
 use crate::panels::worktrees::{self, Whose, WorktreeRow};
-use crate::store::{self, Busy, ToastKind};
+use crate::platform::Os;
+use crate::store::{self, Busy, Choices, ToastKind};
 use crate::ui;
 
 const IMPORT_VS_CODE: &str = "Import VS Code workspace…";
@@ -341,7 +346,294 @@ fn workspace_menu(session: &Session, id: u64, openers: &[Found], look: &Look) ->
     entries
 }
 
+fn show_request(session: &Session, workspace: u64, pane: u64) -> Option<Entry> {
+    let role = session.pane(pane)?.role.clone()?;
+    let boot = session.boot.clone();
+    Some(item(format!("Show {role}"), move |this, _, cx| {
+        let view = this.session.as_ref().filter(|s| s.boot == boot);
+        let current = view.and_then(|s| s.workspace(workspace)).into_iter().flat_map(|(_, ws)| &ws.tabs);
+        if current.flat_map(|t| &t.panes).any(|p| p.id == pane && p.role.as_ref() == Some(&role)) {
+            this.focus_item("pane", pane);
+        } else {
+            this.say("That flow role is no longer available", cx);
+        }
+    }))
+}
+
+const FLOW_CHANGED: &str = "The flow has changed. Open its menu again.";
+const FLOW_GONE: &str = "Reconnect to the flow before trying again.";
+
+fn recovery_requirement(release: Option<Version>) -> String {
+    format!("Flow recovery needs {}", cli::newer_here(ACTS_BOOT_SINCE, release, Os::CURRENT))
+}
+
+#[derive(Clone)]
+struct Recovery {
+    boot: String,
+    workspace: u64,
+    pane: u64,
+    ticket: u64,
+    role: String,
+    exits: BTreeSet<String>,
+    reopen: Option<Reopen>,
+}
+
+struct LiveFlow<'a> {
+    session: Option<&'a Session>,
+    flows: &'a AgentFlows,
+    release: Option<Version>,
+    view: Option<u64>,
+    choice: u64,
+    local: bool,
+}
+
+type FocusReply = (u64, anyhow::Result<String>);
+
+#[derive(Default)]
+pub(crate) struct FlowFocus {
+    serial: u64,
+    awaiting: BTreeSet<u64>,
+    pending: Option<PendingFlow>,
+}
+
+struct PendingFlow {
+    target: Recovery,
+    view: u64,
+    choice: u64,
+    projection: Option<u64>,
+}
+
+impl PendingFlow {
+    fn ready(&self, live: &LiveFlow<'_>) -> Result<Option<PanelKind>, &'static str> {
+        self.target.validate(live)?;
+        let session = live.session.ok_or(FLOW_GONE)?;
+        let view = session.view.as_ref().ok_or(FLOW_GONE)?;
+        if live.view != Some(self.view) || view.id != self.view {
+            return Err(FLOW_GONE);
+        }
+        let Some(projection) = self.projection else { return Ok(None) };
+        if view.projection < projection {
+            return Ok(None);
+        }
+        if view.projection > projection || session.shown().workspace != Some(self.target.workspace) {
+            return Err(FLOW_CHANGED);
+        }
+        Ok(live.local.then_some(PanelKind::Flow))
+    }
+}
+
+fn focus_projection(reply: anyhow::Result<String>) -> Result<u64, String> {
+    let output = reply.map_err(|error| cli::reason(&error))?;
+    serde_json::from_str::<serde_json::Value>(&output)
+        .ok()
+        .and_then(|value| value["projection"].as_u64())
+        .ok_or_else(|| "The focus reply has no valid view projection.".into())
+}
+
+impl FlowFocus {
+    pub(crate) fn cancel(&mut self) {
+        self.pending = None;
+    }
+
+    fn enqueue(&mut self, target: &Recovery, view: u64, choices: &Choices, send: impl FnOnce(u64)) {
+        self.serial += 1;
+        self.awaiting.insert(self.serial);
+        send(self.serial);
+        self.pending = Some(PendingFlow { target: target.clone(), view, choice: choices.current(), projection: None });
+    }
+
+    fn receive(&mut self, (serial, result): FocusReply) -> Result<bool, String> {
+        if !self.awaiting.remove(&serial) {
+            return Ok(false);
+        }
+        let Some(pending) = self.pending.as_mut().filter(|_| serial == self.serial) else {
+            return result.map(|_| false).map_err(|error| cli::reason(&error));
+        };
+        match focus_projection(result) {
+            Ok(projection) => {
+                pending.projection = Some(projection);
+                Ok(true)
+            }
+            Err(why) => {
+                self.cancel();
+                Err(why)
+            }
+        }
+    }
+
+    fn advance(&mut self, live: &LiveFlow<'_>, reply: Option<FocusReply>) -> Result<Option<PanelKind>, String> {
+        if let Some(answer) = reply
+            && !self.receive(answer)?
+        {
+            return Ok(None);
+        }
+        let Some(pending) = self.pending.take() else { return Ok(None) };
+        if pending.choice != live.choice {
+            return Ok(None);
+        }
+        let panel = pending.ready(live).map_err(|why| {
+            self.awaiting.remove(&self.serial);
+            why.to_string()
+        })?;
+        if panel.is_none() {
+            self.pending = Some(pending);
+        }
+        Ok(panel)
+    }
+}
+
+enum Dispatch {
+    Focus(u64, Vec<String>),
+    Reopen(Busy, Vec<String>),
+}
+
+impl Recovery {
+    fn capture(session: &Session, pane: u64, team: &Team) -> Option<Self> {
+        let PaneKey::Here(workspace) = team.workspace else { return None };
+        let (_, ws) = session.workspace(workspace)?;
+        let role = team.exited_role.clone()?;
+        let exits = ws.exited_roles().iter().cloned().collect();
+        Some(Self { boot: session.boot.clone(), workspace, pane, ticket: team.lifetime(), role, exits, reopen: None })
+    }
+
+    fn reopen_choice(&self, session: &Session) -> Option<(Self, Reopen)> {
+        let (_, ws) = session.workspace(self.workspace)?;
+        let reopen = ws.reopen()?;
+        Some((Self { reopen: Some(reopen), ..self.clone() }, reopen))
+    }
+
+    fn validate<'a>(&self, live: &LiveFlow<'a>) -> Result<&'a Workspace, &'static str> {
+        let session = live.session.ok_or(FLOW_GONE)?;
+        let current = live.flows.get(&PaneKey::Here(self.pane)).ok_or(FLOW_CHANGED)?;
+        let (_, ws) = session.workspace(self.workspace).ok_or(FLOW_CHANGED)?;
+        if self.boot.trim().is_empty() || session.boot != self.boot || current.lifetime() != self.ticket {
+            return Err(FLOW_CHANGED);
+        }
+        if !current.is_lead(ws, self.pane) || !self.matches_exits(ws) {
+            return Err(FLOW_CHANGED);
+        }
+        Ok(ws)
+    }
+
+    fn matches_exits(&self, ws: &Workspace) -> bool {
+        let roles = ws.exited_roles();
+        if let Some(expected) = self.reopen {
+            return ws.reopen() == Some(expected) && self.exits == roles.iter().cloned().collect();
+        }
+        roles.contains(&self.role)
+    }
+
+    fn plan(&self, live: &LiveFlow<'_>) -> Result<Dispatch, String> {
+        let ws = self.validate(live)?;
+        if !ACTS_BOOT_SINCE.reached_by(live.release) {
+            return Err(recovery_requirement(live.release));
+        }
+        let guard = |args| cli::with_boot(args, &self.boot);
+        if self.reopen.is_some() {
+            let (busy, command) = store::reopening(ws.id, &ws.name);
+            return Ok(Dispatch::Reopen(busy, guard(command)));
+        }
+        let view = live.view.ok_or(FLOW_GONE)?;
+        if live.session.and_then(|s| s.view.as_ref()).is_none_or(|v| v.id != view) {
+            return Err(FLOW_GONE.into());
+        }
+        let command = cmd(&["focus", "--workspace", &ws.id.to_string(), "--json"]);
+        Ok(Dispatch::Focus(view, guard(command)))
+    }
+
+    fn entry(self, label: impl Into<SharedString>, release: Option<Version>) -> Entry {
+        if !ACTS_BOOT_SINCE.reached_by(release) {
+            return resting(label);
+        }
+        item(label, move |this, _, cx| this.recover_flow(&self, cx))
+    }
+}
+
+fn flow_actions(session: &Session, pane: u64, team: &Team, release: Option<Version>) -> Vec<Entry> {
+    let PaneKey::Here(id) = team.workspace else { return Vec::new() };
+    let mut entries = Vec::new();
+    if let Some(action) = Recovery::capture(session, pane, team) {
+        if !ACTS_BOOT_SINCE.reached_by(release) {
+            entries.push(crate::context_menu::note(recovery_requirement(release)));
+        }
+        let reopen = action.reopen_choice(session);
+        entries.push(action.entry("View flow", release));
+        if let Some((recovery, what)) = reopen {
+            entries.push(recovery.entry(what.label(), release));
+        }
+    }
+    entries.extend(team.consent.iter().filter_map(|&pane| show_request(session, id, pane)));
+    entries
+}
+
+fn pane_actions(session: &Session, flows: &AgentFlows, pane: u64, accounts: impl FnOnce() -> Vec<Entry>) -> Vec<Entry> {
+    let Some(info) = session.pane(pane) else { return Vec::new() };
+    let key = PaneKey::Here(pane);
+    let fold = (session.agent_children(pane, flows) > 0).then(|| flows.action_fold(&key, info.collapsed));
+    let p = pane.to_string();
+    let mut entries = vec![act("Show", cmd(&["focus", "--pane", &p]))];
+    if info.agent.is_some() {
+        let marked = info.pending();
+        let command = if marked { cmd(&["mark", "--pane", &p, "--reviewed"]) } else { cmd(&["mark", "--pane", &p]) };
+        entries.push(act(mark_label(marked), command));
+    }
+    if let Some(collapsed) = fold {
+        entries.push(fold_item(Fold::Pane(pane), collapsed));
+    }
+    if info.agent.is_none() {
+        return entries;
+    }
+    entries.extend(accounts());
+    entries.extend(context_item(info));
+    entries.push(Entry::Separator);
+    entries.push(danger("Close agent…", move |_, window, cx| forms::close_agent(pane, window, cx)));
+    entries
+}
+
 impl Root {
+    fn flow_state(&mut self, cx: &App) -> (LiveFlow<'_>, &mut FlowFocus) {
+        let state = self.store.read(cx);
+        let session = self.session.as_ref().filter(|_| self.conn == Conn::Connected);
+        let view = state.view_id.filter(|id| self.own.view_id == Some(*id));
+        let live = LiveFlow {
+            session,
+            flows: &self.side.flows,
+            release: state.cli_release(),
+            view,
+            choice: state.choices.current(),
+            local: state.shows_local(),
+        };
+        (live, &mut self.side.flow_focus)
+    }
+
+    fn recover_flow(&mut self, action: &Recovery, cx: &mut Context<Self>) {
+        match action.plan(&self.flow_state(cx).0) {
+            Err(why) => self.say(&why, cx),
+            Ok(Dispatch::Reopen(busy, args)) => self.store.update(cx, |s, cx| s.run_aside_once(busy, args, cx)),
+            Ok(Dispatch::Focus(view, args)) => self.focus_flow(action, view, args, cx),
+        }
+    }
+
+    fn focus_flow(&mut self, action: &Recovery, view: u64, args: Vec<String>, cx: &mut Context<Self>) {
+        let scoped = self.store.read(cx).with_view(args);
+        let root = cx.weak_entity();
+        let choices = self.store.read(cx).choices.clone();
+        self.side.flow_focus.enqueue(action, view, &choices, |serial| {
+            store::queued(cx, scoped, move |reply, cx| {
+                let _ = root.update(cx, |this, cx| this.check_flow_focus(Some((serial, reply)), cx));
+            });
+        });
+    }
+
+    pub(crate) fn check_flow_focus(&mut self, reply: Option<FocusReply>, cx: &mut Context<Self>) {
+        let (live, focus) = self.flow_state(cx);
+        match focus.advance(&live, reply) {
+            Ok(Some(panel)) => self.store.update(cx, |s, cx| s.open(panel, cx)),
+            Ok(None) => {}
+            Err(why) => self.say(&why, cx),
+        }
+    }
+
     pub(crate) fn open_target_menu(
         &mut self,
         target: Target,
@@ -372,12 +664,20 @@ impl Root {
 
     pub(super) fn open_agent_menu(
         &mut self,
-        pane: u64,
+        (pane, scope): (u64, &'static str),
         at: Point<Pixels>,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        let entries = self.agent_menu(pane, cx);
+        let key = PaneKey::Here(pane);
+        let mut entries = Vec::new();
+        if let (Some(session), Some(team)) = (self.session.as_ref(), self.side.flows.get(&key)) {
+            entries.extend(flow_actions(session, pane, team, self.store.read(cx).cli_release()));
+        }
+        if !self.side.flows.loading(&key) {
+            entries.extend(self.agent_menu(pane, cx));
+            entries.extend(self.agent_entries(key, scope));
+        }
         self.open_menu(at, entries, window, cx);
     }
 
@@ -392,27 +692,9 @@ impl Root {
         }
     }
 
-    fn agent_has_children(&self, pane: u64) -> bool {
-        self.session.as_ref().is_some_and(|s| s.agent_children(pane) > 0)
-    }
-
     pub(crate) fn agent_menu(&self, pane: u64, cx: &App) -> Vec<Entry> {
-        let Some(info) = self.session.as_ref().and_then(|s| s.pane(pane)) else { return Vec::new() };
-        let p = pane.to_string();
-        let mut entries = vec![act("Show", cmd(&["focus", "--pane", &p]))];
-        if info.pending() {
-            entries.push(act(mark_label(true), cmd(&["mark", "--pane", &p, "--reviewed"])));
-        } else {
-            entries.push(act(mark_label(false), cmd(&["mark", "--pane", &p])));
-        }
-        if self.agent_has_children(pane) {
-            entries.push(fold_item(Fold::Pane(pane), info.collapsed));
-        }
-        entries.extend(self.switch_account_item(pane, cx));
-        entries.extend(context_item(info));
-        entries.push(Entry::Separator);
-        entries.push(danger("Close agent…", move |_, window, cx| forms::close_agent(pane, window, cx)));
-        entries
+        let Some(session) = self.session.as_ref() else { return Vec::new() };
+        pane_actions(session, &self.side.flows, pane, || self.switch_account_item(pane, cx).into_iter().collect())
     }
 }
 

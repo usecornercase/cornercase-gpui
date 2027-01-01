@@ -7,6 +7,8 @@ use crate::platform::paths;
 
 pub(crate) mod accounts;
 mod agent_context;
+pub(crate) mod agent_flows;
+pub(crate) use agent_flows::PaneKey;
 pub(crate) mod agent_settings;
 pub(crate) mod bots;
 mod details;
@@ -155,6 +157,7 @@ pub(crate) struct PaneInfo<Id = u64> {
     pub program: Option<String>,
     pub agent: Option<String>,
     pub status: Option<String>,
+    pub since: Option<String>,
     pub model: Option<String>,
     pub context: Option<u32>,
     pub active: bool,
@@ -252,12 +255,12 @@ impl Session {
         self.tabs().flat_map(|t| &t.panes).find(|p| p.id == id)
     }
 
-    pub(crate) fn agent_children(&self, pane: u64) -> usize {
+    pub(crate) fn agent_children(&self, pane: u64, flows: &agent_flows::AgentFlows) -> usize {
         let rows = self
             .projects
             .iter()
             .flat_map(|p| &p.workspaces)
-            .find_map(|w| w.agent_rows().into_iter().find(|r| r.pane.id == pane).map(|r| r.children));
+            .find_map(|w| w.sidebar_rows(flows).into_iter().find(|r| r.pane.id == pane).map(|r| r.children));
         rows.unwrap_or(0)
     }
 
@@ -349,14 +352,13 @@ pub(crate) struct AgentRow<'a> {
 type Placed<'a> = (u64, u64, &'a PaneInfo);
 
 fn agents_of(ws: &Workspace) -> impl Iterator<Item = Placed<'_>> {
-    ws.tabs.iter().flat_map(move |t| t.panes.iter().filter(|p| p.agent.is_some()).map(move |p| (ws.id, t.id, p)))
+    ws.tabs.iter().flat_map(move |tab| tab.panes.iter().map(move |pane| (ws.id, tab.id, pane)))
 }
 
-fn agent_tree<'a>(agents: &[Placed<'a>], through_folds: bool) -> Vec<AgentRow<'a>> {
-    let item = |(_, _, pane): &Placed<'a>| tree::Item {
-        key: pane.id,
-        parent: pane.parent,
-        folded: pane.collapsed && !through_folds,
+fn agent_tree<'a>(agents: &[Placed<'a>], flows: Option<&agent_flows::AgentFlows>) -> Vec<AgentRow<'a>> {
+    let item = |(_, _, pane): &Placed<'a>| match flows {
+        Some(flows) => flows.local(pane),
+        None => tree::Item { key: pane.id, parent: pane.parent, folded: false },
     };
     let items: Vec<_> = agents.iter().map(item).collect();
     let row = |node: tree::Node| {
@@ -368,7 +370,13 @@ fn agent_tree<'a>(agents: &[Placed<'a>], through_folds: bool) -> Vec<AgentRow<'a
 
 impl Workspace {
     pub(crate) fn agent_rows(&self) -> Vec<AgentRow<'_>> {
-        agent_tree(&agents_of(self).collect::<Vec<_>>(), false)
+        let rows: Vec<_> = agents_of(self).filter(|(_, _, pane)| pane.agent.is_some()).collect();
+        agent_tree(&rows, Some(&agent_flows::AgentFlows::default()))
+    }
+
+    pub(crate) fn sidebar_rows(&self, flows: &agent_flows::AgentFlows) -> Vec<AgentRow<'_>> {
+        let rows: Vec<_> = agents_of(self).filter(|(_, _, pane)| pane.listed()).collect();
+        agent_tree(&rows, Some(flows))
     }
 }
 

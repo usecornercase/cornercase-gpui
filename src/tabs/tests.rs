@@ -80,3 +80,15 @@ fn tabs_move_to_the_row_while_the_sidebar_is_aside() {
     assert!(tabs_in_row(true, true));
     assert!(!tabs_in_row(true, false));
 }
+
+#[test]
+fn hiding_workspaces_restores_the_top_tabs_even_with_the_sidebar_open() {
+    let mut look = Look { tabs_in_sidebar: true, ..Default::default() };
+    let mut choices = crate::prefs::Prefs::default();
+    for show in [true, false, true] {
+        choices.show_workspaces = show;
+        look.follow_visibility(&choices);
+        assert_eq!(tabs_in_row(look.sidebar_tabs(), false), !show);
+        assert!(tabs_in_row(look.sidebar_tabs(), true));
+    }
+}

@@ -94,7 +94,7 @@ impl StartFlow {
             close_when_merged: plan.close_when_merged,
             free_builds: plan.free_builds,
         };
-        let command = plan.args_there(&spot);
+        let command = plan.args_there(&spot, self.with_releases(cx, cli::Releases::start_folded));
         let start = StartThere { spot, starting, command, target: cli::target(), select: self.ticks.focus };
         Store::get(cx).update(cx, |s, cx| s.start_there(start, cx));
     }

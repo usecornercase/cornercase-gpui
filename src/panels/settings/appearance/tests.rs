@@ -3,7 +3,18 @@ use crate::panels::settings::data;
 
 #[test]
 fn appearance_is_found_by_theme_dark_or_a_preset_s_name() {
-    for query in ["theme", "dark", "Gruvbox", "nord", "rosé pine", "contrast", "colours"] {
+    for query in [
+        "Show Projects",
+        "Show Workspaces",
+        "Sidebar",
+        "theme",
+        "dark",
+        "Gruvbox",
+        "nord",
+        "rosé pine",
+        "contrast",
+        "colours",
+    ] {
         assert!(found_for(query, "Nord").is_some(), "{query}");
     }
 }

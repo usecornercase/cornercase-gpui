@@ -315,6 +315,10 @@ pub(crate) fn section(title: impl Into<SharedString>) -> Div {
 }
 
 pub(crate) fn row(id: impl Into<ElementId>, selected: bool) -> Stateful<Div> {
+    row_shape(id).when(selected, glass::lit).when(!selected, |d| d.hover(|s| s.bg(colours::hover())))
+}
+
+pub(crate) fn row_shape(id: impl Into<ElementId>) -> Stateful<Div> {
     div()
         .id(id)
         .relative()
@@ -325,8 +329,6 @@ pub(crate) fn row(id: impl Into<ElementId>, selected: bool) -> Stateful<Div> {
         .py(px(6.))
         .rounded(px(radius::control()))
         .cursor_pointer()
-        .when(selected, glass::lit)
-        .when(!selected, |d| d.hover(|s| s.bg(colours::hover())))
 }
 
 pub(crate) fn note(text: impl Into<SharedString>) -> Div {

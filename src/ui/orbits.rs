@@ -7,7 +7,6 @@ use gpui::{
 };
 
 use super::{Icon, motion};
-use crate::theme::colours;
 
 const GLYPH: f32 = 12.;
 
@@ -50,11 +49,22 @@ pub(crate) fn orbit_matrix(bounds: Bounds<Pixels>, scale: f32, turned: f32) -> T
 }
 
 pub(crate) fn badge(status: Option<&str>, spots: &Spots, dim: f32) -> Div {
-    if status != Some("working") {
-        return super::still_badge(status);
+    tinted_badge(status, spots, dim, true, std::convert::identity)
+}
+
+pub(crate) fn tinted_badge(
+    status: Option<&str>,
+    spots: &Spots,
+    dim: f32,
+    animate: bool,
+    ink: impl FnOnce(Rgba) -> Rgba,
+) -> Div {
+    let Some((glyph, colour)) = super::status_badge(status) else { return super::badge_slot() };
+    let colour = ink(colour);
+    if !animate || status != Some("working") {
+        return super::badge_slot().child(super::icon(glyph, 12.).text_color(colour));
     }
     let spots = spots.clone();
-    let colour = colours::working();
     let colour = Rgba { a: colour.a * dim, ..colour };
     let probe = canvas(
         move |bounds, window, _| spots.push(Spot { bounds, mask: window.content_mask().bounds, colour }),

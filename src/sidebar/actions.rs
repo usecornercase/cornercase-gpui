@@ -94,6 +94,7 @@ fn rename_placeholder(what: &Renaming) -> &'static str {
         Renaming::Here(Target::Project(_)) => "empty: the folder's name",
         Renaming::Here(Target::Workspace(_)) | Renaming::There(_) => "empty: the branch's name",
         Renaming::Here(Target::Tab(_)) => "empty: the program's name",
+        Renaming::Agent(_) => "empty: automatic title",
         Renaming::Bot(_) => "bot name",
     }
 }
@@ -103,17 +104,19 @@ pub(super) enum Renamed {
     Args(Vec<String>),
     There(Aim, String),
     Bot(String, String),
+    Agent(super::agents::AgentEdit, String),
 }
 
 pub(super) fn renamed(what: Renaming, initial: &str, text: &str) -> Option<Renamed> {
     let text = text.trim();
-    if text == initial {
+    if text == initial && !matches!(what, Renaming::Agent(_)) {
         return None;
     }
     match what {
         Renaming::Here(Target::Group(_)) | Renaming::Bot(_) if text.is_empty() => None,
         Renaming::Here(target) => Some(Renamed::Args(cmd(&["rename", target.flag(), &target.id().to_string(), text]))),
         Renaming::There(aim) => Some(Renamed::There(aim, text.to_string())),
+        Renaming::Agent(edit) => Some(Renamed::Agent(edit, text.to_string())),
         Renaming::Bot(id) => Some(Renamed::Bot(id, text.to_string())),
     }
 }
@@ -137,17 +140,40 @@ pub(crate) fn rename_gone(what: &Renaming, list: &[Bot]) -> bool {
     matches!(what, Renaming::Bot(id) if !list.iter().any(|bot| bot.id == *id))
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum EndEdit {
+    Blur,
+    Cancel,
+    Submit,
+}
+
+fn finish_draft<Field>(
+    active: &mut Option<Rename<Field>>,
+    source: impl FnOnce(&Field) -> bool,
+    end: EndEdit,
+    text: impl FnOnce(&Field) -> String,
+) -> Option<(Option<Renamed>, bool)> {
+    if !source(&active.as_ref()?.field) {
+        return None;
+    }
+    let draft = active.take()?;
+    let send = (end == EndEdit::Submit).then(|| renamed(draft.what, &draft.initial, &text(&draft.field))).flatten();
+    Some((send, end != EndEdit::Blur))
+}
+
 impl Root {
     pub(crate) fn set_folded(&mut self, fold: Fold, collapsed: bool) {
-        self.side.folds.set(fold, collapsed, self.session.get_mut().as_mut());
+        let Some(command) = self.side.fold_request(fold, collapsed, self.session.get_mut().as_mut()) else {
+            return;
+        };
         let tx = self.tx.clone();
-        self.own.queue.cmd_then(fold.args(collapsed), move |result| {
+        self.own.queue.cmd_then(command, move |result| {
             let _ = tx.unbounded_send(Msg::Folded(fold, collapsed, result.err().map(|e| e.to_string())));
         });
     }
 
     pub(crate) fn fold_answered(&mut self, fold: Fold, collapsed: bool, error: Option<&str>, cx: &mut Context<Self>) {
-        self.side.folds.answered(fold, collapsed, error.is_none(), self.session.get_mut().as_mut());
+        self.side.answer_fold(fold, collapsed, error.is_none(), self.session.get_mut().as_mut());
         if let Some(error) = error {
             self.say(error, cx);
         }
@@ -183,25 +209,43 @@ impl Root {
             f.set_text(initial.clone(), cx);
             f
         });
-        cx.subscribe_in(&field, window, |this, _, event, window, cx| match event {
-            TextFieldEvent::Submit => this.finish_rename(true, window, cx),
-            TextFieldEvent::Cancel => this.finish_rename(false, window, cx),
-            TextFieldEvent::Changed => {}
+        let id = field.entity_id();
+        let on_blur = move |this: &mut Self, window: &mut Window, cx: &mut Context<Self>| {
+            this.end_rename(Some(id), EndEdit::Blur, window, cx);
+        };
+        let blur =
+            matches!(what, Renaming::Agent(_)).then(|| cx.on_blur(&field.read(cx).focus_handle(cx), window, on_blur));
+        cx.subscribe_in(&field, window, |this, source, event, window, cx| {
+            let end = match event {
+                TextFieldEvent::Submit => EndEdit::Submit,
+                TextFieldEvent::Cancel => EndEdit::Cancel,
+                TextFieldEvent::Changed => return,
+            };
+            this.end_rename(Some(source.entity_id()), end, window, cx);
         })
         .detach();
         window.focus(&field.read(cx).focus_handle(cx));
-        self.side.rename = Some(Rename { what, field, initial });
+        self.side.rename = Some(Rename { what, field, initial, _blur: blur });
         cx.notify();
     }
 
     pub(crate) fn finish_rename(&mut self, save: bool, window: &mut Window, cx: &mut Context<Self>) {
-        self.end_rename((save, true), window, cx);
+        let end = if save { EndEdit::Submit } else { EndEdit::Cancel };
+        self.end_rename(None, end, window, cx);
     }
 
-    fn end_rename(&mut self, (save, keys_back): (bool, bool), window: &mut Window, cx: &mut Context<Self>) {
-        let Some(rename) = self.side.rename.take() else { return };
-        let text = rename.field.read(cx).text();
-        if save && let Some(sent) = renamed(rename.what, &rename.initial, &text) {
+    fn end_rename(
+        &mut self,
+        source: Option<gpui::EntityId>,
+        end: EndEdit,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let owns = |field: &gpui::Entity<TextField>| source.is_none_or(|id| id == field.entity_id());
+        let Some((sent, keys_back)) = finish_draft(&mut self.side.rename, owns, end, |f| f.read(cx).text()) else {
+            return;
+        };
+        if let Some(sent) = sent {
             self.send_renamed(sent, cx);
         }
         if keys_back {
@@ -216,6 +260,7 @@ impl Root {
             Renamed::There(aim, name) => {
                 self.store.update(cx, |s, cx| s.act_on_machine(aim, MachineAct::Rename(name), cx));
             }
+            Renamed::Agent(edit, name) => self.side.personal.rename(&edit, &name),
             Renamed::Bot(id, name) => self.store.update(cx, |s, cx| s.rename_bot(&id, &name, cx)),
         }
     }
@@ -227,12 +272,15 @@ impl Root {
 
     pub(crate) fn end_gone_rename(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let Some(rename) = self.side.rename.as_ref() else { return };
-        let gone = rename_gone(&rename.what, &self.store.read(cx).bots.list);
+        let gone = match &rename.what {
+            Renaming::Agent(edit) => !self.side.personal.current(edit) || !self.agent_edit_visible(edit, cx),
+            what => rename_gone(what, &self.store.read(cx).bots.list),
+        };
         let focused = rename.field.read(cx).focus_handle(cx).is_focused(window);
         match gone_end(gone, focused) {
             GoneEnd::Leave => {}
-            GoneEnd::GiveKeysBack => self.end_rename((false, true), window, cx),
-            GoneEnd::DropOnly => self.end_rename((false, false), window, cx),
+            GoneEnd::GiveKeysBack => self.end_rename(None, EndEdit::Cancel, window, cx),
+            GoneEnd::DropOnly => self.end_rename(None, EndEdit::Blur, window, cx),
         }
     }
 

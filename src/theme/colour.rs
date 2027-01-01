@@ -66,5 +66,83 @@ pub(crate) fn luminance(colour: Rgba) -> f32 {
     0.2126 * linear(colour.r) + 0.7152 * linear(colour.g) + 0.0722 * linear(colour.b)
 }
 
+pub(crate) fn agent_tints(colour: Rgba, selected: bool) -> (Rgba, Rgba) {
+    super::current::read(|theme| row_tints(theme, colour, selected))
+}
+
+fn row_tints(theme: &super::resolve::Theme, colour: Rgba, selected: bool) -> (Rgba, Rgba) {
+    let c = &theme.chrome;
+    let wash = if selected { mix(colour, c.brand, 0.5) } else { colour };
+    let alpha = if selected { 0.26 } else { 0.15 };
+    let extreme = if luminance(c.text) > luminance(c.surface) { 0 } else { 255 };
+    let towards = from_bytes([extreme; 3]);
+    let rest = readable_tint(theme, with_alpha(wash, alpha), towards);
+    let hover = readable_tint(theme, with_alpha(wash, alpha + 0.06), towards);
+    for step in 0_u8..=10 {
+        let candidate = mix(hover, towards, f32::from(step) / 10.);
+        let surfaces = row_surfaces(theme, [rest, candidate]);
+        if distinct(&surfaces) && readable_row(theme, &surfaces) {
+            return (rest, candidate);
+        }
+    }
+    (rest, hover)
+}
+
+fn distinct(surfaces: &[(&str, Rgba)]) -> bool {
+    surfaces.as_chunks::<2>().0.iter().all(|pair| {
+        let a = rgb_bytes(pair[0].1);
+        let b = rgb_bytes(pair[1].1);
+        a.into_iter().zip(b).any(|(x, y)| x.abs_diff(y) >= 8)
+    })
+}
+
+fn readable_row(theme: &super::resolve::Theme, surfaces: &[(&'static str, Rgba)]) -> bool {
+    let c = &theme.chrome;
+    let reads = |ink| super::contrast::worst(ink, surfaces).1;
+    reads(c.text) >= 4.5 && reads(c.soft) >= 4.5 && reads(c.muted) >= 3.
+}
+
+fn readable_tint(theme: &super::resolve::Theme, tint: Rgba, towards: Rgba) -> Rgba {
+    let mut wash = tint;
+    for _ in 0..24 {
+        let surfaces = row_surfaces(theme, [wash, wash]);
+        if readable_row(theme, &surfaces) {
+            break;
+        }
+        wash = mix(wash, towards, 0.12);
+    }
+    wash
+}
+
+fn row_surfaces(theme: &super::resolve::Theme, tints: [Rgba; 2]) -> Vec<(&'static str, Rgba)> {
+    let c = &theme.chrome;
+    let card = with_alpha(c.surface, theme.opacity.cards);
+    let solid = opaque(c.glass);
+    let ground = with_alpha(solid, theme.opacity.ground);
+    let (black, white) = (from_bytes([0; 3]), from_bytes([255; 3]));
+    let mut surfaces = Vec::new();
+    for (base, desktop) in [(solid, black), (ground, black), (ground, white)] {
+        for alpha in [0., 0.06, 0.12] {
+            let gradient = with_alpha(c.brand, alpha);
+            surfaces
+                .extend(tints.map(|wash| ("agent", super::contrast::layered(base, &[card, gradient, wash], desktop))));
+        }
+    }
+    surfaces
+}
+
+pub(crate) fn agent_ink(theme: &super::resolve::Theme, ink: Rgba, slot: Option<u8>, selected: bool) -> Rgba {
+    let Some(index) = slot else { return ink };
+    let (rest, hover) = row_tints(theme, from_bytes(theme.terminal.palette(index)), selected);
+    badge_ink(ink, &row_surfaces(theme, [rest, hover]))
+}
+
+fn badge_ink(ink: Rgba, surfaces: &[(&'static str, Rgba)]) -> Rgba {
+    if super::contrast::worst(ink, surfaces).1 >= 3. {
+        return ink;
+    }
+    super::contrast::fix(ink, surfaces, 3.01).0
+}
+
 #[cfg(test)]
 mod tests;

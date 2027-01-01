@@ -32,6 +32,20 @@ pub(crate) struct Connection {
     queue_serial: u64,
 }
 
+pub(super) fn window_queue(tx: &UnboundedSender<Msg>, choices: crate::store::Choices) -> Queue {
+    let errors = tx.clone();
+    let moved = tx.clone();
+    Queue::new(
+        move |e| {
+            let _ = errors.unbounded_send(Msg::Error(e));
+        },
+        move || {
+            choices.moved();
+            let _ = moved.unbounded_send(Msg::ViewMoved);
+        },
+    )
+}
+
 fn next_serial() -> u64 {
     NEXT_SERIAL.fetch_add(1, Ordering::Relaxed)
 }

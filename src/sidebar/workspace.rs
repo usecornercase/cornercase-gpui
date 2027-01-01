@@ -17,7 +17,7 @@ use super::{Fold, Target, draggable, forms, tip};
 use crate::app::Root;
 use crate::dialogs;
 use crate::model::machines::HereTag;
-use crate::model::{AgentRow, PaneInfo, PullRequest, Session, Shown, Workspace};
+use crate::model::{AgentRow, PaneInfo, PaneKey, PullRequest, Session, Shown, Workspace};
 use crate::theme::colours;
 use crate::ui;
 use crate::ui::orbits;
@@ -191,7 +191,7 @@ impl Root {
     ) -> AnyElement {
         let id = ws.id;
         let target = Target::Workspace(id);
-        let rows = ws.agent_rows();
+        let rows = ws.sidebar_rows(&self.side.flows);
         let look = workspace_look(ws, listing, &rows);
         let removing = self.store.read(cx).removing(id);
         let end = self.workspace_end(ws, &look, removing, cx);
@@ -291,41 +291,56 @@ impl Root {
         let pane = row.pane;
         let id = pane.id;
         let selected = shown.pane == Some(id);
-        let title = SharedString::from(pane.agent_title().unwrap_or_else(|| self.agent_tab_name(row.tab)));
-        let by = self.started_by(pane.bot.as_deref(), cx);
-        let details =
-            agent_details(pane, self.account_mark(pane, cx).as_deref(), by.as_deref(), &self.side.look.current);
-        let details = place.place.iter().cloned().chain([details]).collect::<Vec<_>>().join(" · ");
+        let key = PaneKey::Here(id);
+        let scope = place.scope;
+        let what = self.agent_edit(key.clone(), scope);
+        let title = self.agent_title_for(&key, pane.collapsed, || {
+            pane.agent_title().unwrap_or_else(|| self.agent_tab_name(row.tab))
+        });
         let gid = SharedString::from(format!("{}-{id}", place.scope));
-        let frame = ui::row(gid.clone(), selected)
+        let details = self.side.flows.details(&key, self.agent_line(pane, place, cx));
+        let status = self.side.flows.status(&key, pane.status.as_deref());
+        let frame = self
+            .side
+            .personal
+            .row(&key, gid.clone(), selected)
+            .children(self.loading_probe(&key, cx))
             .group(gid.clone())
             .gap(px(4.))
             .ml(px(12. * f32::from(u16::try_from(row.depth).unwrap_or(u16::MAX))))
             .px(px(6.))
             .py(px(3.))
-            .child(agent_fold(row, place.scope, cx))
-            .child(orbits::badge(pane.status.as_deref(), &self.parts.spots, 1.))
-            .child(agent_text(title.clone(), details, selected))
+            .child(agent_fold(row, place.scope, &self.side.flows, cx))
+            .child(self.side.personal.badge(&key, selected, status, true).draw(&self.parts.spots))
+            .child(self.agent_label(&what, title.clone(), details, selected))
             .child(self.agent_end(row, place, gid.clone(), cx))
-            .on_hover(hover_listener(gid, cx))
-            .on_mouse_down(
-                MouseButton::Right,
-                cx.listener(move |this, e: &MouseDownEvent, window, cx| {
-                    this.open_agent_menu(id, e.position, window, cx);
-                }),
-            )
-            .on_click(cx.listener(move |this, _: &ClickEvent, _, _| this.focus_item("pane", id)));
-        (frame, title)
+            .on_hover(hover_listener(gid, cx));
+        if self.rename_field(&what).is_some() {
+            return (frame, title);
+        }
+        let target = self.side.flows.target(&key, row.workspace).unwrap_or(("pane", id));
+        let show = cx.listener(move |this, _: &ClickEvent, _, _| this.focus_item(target.0, target.1));
+        (frame.on_click(show).when(self.side.flows.menu_available(&key), |d| agent_menu(d, id, scope, cx)), title)
+    }
+
+    fn agent_line(&self, pane: &PaneInfo, place: &AgentPlace, cx: &App) -> String {
+        let by = self.started_by(pane.bot.as_deref(), cx);
+        let details =
+            agent_details(pane, self.account_mark(pane, cx).as_deref(), by.as_deref(), &self.side.look.current);
+        place.place.iter().cloned().chain([details]).filter(|s| !s.is_empty()).collect::<Vec<_>>().join(" · ")
     }
 
     fn agent_end(&self, row: &AgentRow<'_>, place: &AgentPlace, gid: SharedString, cx: &mut Context<Self>) -> Div {
         let id = row.pane.id;
-        let folded = row.pane.collapsed && row.children > 0;
+        let key = PaneKey::Here(id);
+        let folded =
+            self.side.flows.folded(&key, row.pane.collapsed) && !self.side.flows.loading(&key) && row.children > 0;
         let card = if place.tag.is_some() { self.main_card_width() } else { 0. };
         let (count, tag_fits) =
             local_figures(place.tag.as_ref(), card, row.depth, if folded { row.children } else { 0 });
-        let end = End { gap: 4., buttons: if place.closable { 2 } else { 1 }, figures: count || tag_fits };
-        let hovered = self.row_hovered(&gid);
+        let close = !self.side.flows.loading(&key) && place.closable && row.pane.agent.is_some();
+        let end = End { gap: 4., buttons: if close { 2 } else { 1 }, figures: count || tag_fits };
+        let hovered = self.side.flows.menu_available(&key) && self.row_hovered(&gid);
         let frame = match place.tag.as_ref() {
             Some(tag) => {
                 tagged_end(end, hovered, card, row.depth).child(tagged_figures(tag, count, tag_fits, row.children))
@@ -333,7 +348,7 @@ impl Root {
             None => trailing(end, hovered).when(count, |d| d.child(ui::dim(format!("+{}", row.children)))),
         };
         frame
-            .when(hovered && place.closable, |d| d.child(agent_close_button(id, place.scope, gid.clone(), cx)))
+            .when(hovered && close, |d| d.child(agent_close_button(id, place.scope, gid.clone(), cx)))
             .when(hovered, |d| d.child(agent_menu_button(id, place.scope, gid, cx)))
     }
 }
@@ -368,18 +383,18 @@ fn agent_close_button(id: u64, scope: &str, group: SharedString, cx: &mut Contex
         )
 }
 
-fn agent_menu_button(id: u64, scope: &str, group: SharedString, cx: &mut Context<Root>) -> Stateful<Div> {
+fn agent_menu_button(id: u64, scope: &'static str, group: SharedString, cx: &mut Context<Root>) -> Stateful<Div> {
     hover_button(SharedString::from(format!("{scope}-menu-{id}")), group, "⋯", 0).on_mouse_down(
         MouseButton::Left,
         cx.listener(move |this, e: &MouseDownEvent, window, cx| {
             cx.stop_propagation();
-            this.open_agent_menu(id, e.position, window, cx);
+            this.open_agent_menu((id, scope), e.position, window, cx);
         }),
     )
 }
 
 pub(super) fn agent_details<Id>(pane: &PaneInfo<Id>, mark: Option<&str>, by: Option<&str>, look: &Look) -> String {
-    let mut details = vec![pane.agent.clone().unwrap_or_default()];
+    let mut details = Vec::from_iter(pane.agent.clone());
     details.extend(pane.role.clone());
     details.extend(by.map(str::to_string));
     details.extend(look.model_of(pane));
@@ -397,13 +412,27 @@ pub(super) fn agent_details<Id>(pane: &PaneInfo<Id>, mark: Option<&str>, by: Opt
     details.join(" · ")
 }
 
-fn agent_fold(row: &AgentRow<'_>, scope: &str, cx: &mut Context<Root>) -> Stateful<Div> {
+fn agent_menu(frame: Stateful<Div>, id: u64, scope: &'static str, cx: &mut Context<Root>) -> Stateful<Div> {
+    frame.on_mouse_down(
+        MouseButton::Right,
+        cx.listener(move |this, e: &MouseDownEvent, window, cx| {
+            this.open_agent_menu((id, scope), e.position, window, cx);
+        }),
+    )
+}
+
+fn agent_fold(
+    row: &AgentRow<'_>,
+    scope: &str,
+    flows: &crate::model::agent_flows::AgentFlows,
+    cx: &mut Context<Root>,
+) -> Stateful<Div> {
     let id = row.pane.id;
     let fold_id = SharedString::from(format!("{scope}-fold-{id}"));
-    if row.children == 0 {
+    if row.children == 0 || flows.loading(&PaneKey::Here(id)) {
         return div().id(fold_id).w(px(10.)).flex_none();
     }
-    let folded = row.pane.collapsed;
+    let folded = flows.folded(&PaneKey::Here(id), row.pane.collapsed);
     chevron(fold_id, !folded).w(px(10.)).on_click(cx.listener(move |this, _: &ClickEvent, _, cx| {
         cx.stop_propagation();
         this.set_folded(Fold::Pane(id), !folded);
@@ -419,17 +448,9 @@ pub(super) fn name_line(title: impl Into<SharedString>, selected: bool) -> Div {
     })
 }
 
-pub(super) fn agent_lines(first: impl IntoElement, details: String) -> Div {
-    agent_lines_in(first, details, colours::faint())
-}
-
 pub(super) fn agent_lines_in(first: impl IntoElement, details: String, colour: Rgba) -> Div {
     let line = div().child(ui::one_line(details)).text_size(px(10.5)).text_color(colour);
     div().flex_1().min_w(px(0.)).flex().flex_col().child(first).child(line)
-}
-
-pub(super) fn agent_text(title: SharedString, details: String, selected: bool) -> Div {
-    agent_lines(name_line(title, selected), details)
 }
 
 #[cfg(test)]

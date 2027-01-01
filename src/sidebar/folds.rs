@@ -87,5 +87,43 @@ impl Folds {
     }
 }
 
+impl super::SideState {
+    pub(super) fn fold_request(
+        &mut self,
+        fold: Fold,
+        collapsed: bool,
+        session: Option<&mut Session>,
+    ) -> Option<Vec<String>> {
+        if let Fold::Pane(id) = fold
+            && !collapsed
+            && self.flows.expand(&crate::model::PaneKey::Here(id))
+        {
+            return None;
+        }
+        self.set_fold(fold, collapsed, session);
+        Some(fold.args(collapsed))
+    }
+
+    pub(super) fn set_fold(&mut self, fold: Fold, collapsed: bool, mut session: Option<&mut Session>) {
+        self.folds.set(fold, collapsed, session.as_deref_mut());
+        self.refresh_fold(fold, session);
+    }
+
+    pub(super) fn answer_fold(&mut self, fold: Fold, collapsed: bool, ok: bool, mut session: Option<&mut Session>) {
+        self.folds.answered(fold, collapsed, ok, session.as_deref_mut());
+        if !ok {
+            self.refresh_fold(fold, session);
+        }
+    }
+
+    fn refresh_fold(&mut self, fold: Fold, session: Option<&mut Session>) {
+        if let Fold::Pane(id) = fold
+            && let Some(pane) = session.and_then(|view| view.pane(id))
+        {
+            self.flows.sync_fold(pane);
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests;

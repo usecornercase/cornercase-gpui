@@ -2,9 +2,10 @@ use super::{
     Aim, FOLD_BOOT_SINCE, HAND_OFF_BOOT_SINCE, MachinePlace, MachineSeen, ThereId, ThereProject, ThereWorkspace,
 };
 use crate::cli::{Version, with_boot};
+use crate::model::agent_flows::AgentFlows;
 use crate::model::sections::loudest;
 use crate::model::tree::{self, Item, Node};
-use crate::model::{AgentRow, PaneInfo, Placed, Session, Tab, needs_you, status_rank};
+use crate::model::{AgentRow, PaneInfo, PaneKey, Placed, Session, Tab, needs_you, status_rank};
 use crate::store::args;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -58,14 +59,16 @@ impl<'a> Listed<'a> {
         }
     }
 
-    fn item(&self) -> Item<OnServer<'a>> {
+    fn item(&self, flows: &AgentFlows) -> Item<OnServer<'a>> {
         match self {
             Self::Here((_, _, pane)) => {
-                Item { key: OnServer::Here(pane.id), parent: pane.parent.map(OnServer::Here), folded: pane.collapsed }
+                let item = flows.local(pane);
+                Item { key: OnServer::Here(item.key), parent: item.parent.map(OnServer::Here), folded: item.folded }
             }
             Self::There(agent) => {
                 let on = |pane| OnServer::There(agent.seen.name.as_str(), pane);
-                Item { key: on(agent.pane.id), parent: agent.pane.parent.map(on), folded: agent.pane.collapsed }
+                let (parent, folded) = flows.there(agent.seen, agent.pane);
+                Item { key: on(agent.pane.id), parent: parent.map(on), folded }
             }
         }
     }
@@ -212,7 +215,7 @@ fn agents_in<'a>(
 ) -> impl Iterator<Item = Listed<'a>> {
     let panes = workspace.tabs.iter().flat_map(|tab| tab.panes.iter().map(move |pane| (tab, pane)));
     panes
-        .filter(|(_, pane)| pane.agent.is_some())
+        .filter(|(_, pane)| pane.listed())
         .map(move |(tab, pane)| Listed::There(ThereAgent { seen, project, workspace, tab, pane }))
 }
 
@@ -246,22 +249,39 @@ impl Session {
     fn section_listed(&self, order: &[u64], leaving: &dyn Fn(&Aim) -> bool) -> Vec<Listed<'_>> {
         let mut listed = Vec::new();
         for project in order {
-            listed.extend(self.placed_agents(&[*project]).into_iter().map(Listed::Here));
+            listed.extend(self.placed_agents(&[*project]).into_iter().filter(|(_, _, p)| p.listed()).map(Listed::Here));
             listed.extend(there_agents(self.paired_projects(*project), leaving));
         }
         listed.extend(there_agents(self.alone(), leaving));
         listed
     }
 
-    pub(crate) fn section_agents(&self, order: &[u64], leaving: impl Fn(&Aim) -> bool) -> Vec<SectionRow<'_>> {
+    pub(crate) fn section_agents(
+        &self,
+        order: &[u64],
+        leaving: impl Fn(&Aim) -> bool,
+        flows: &AgentFlows,
+    ) -> Vec<SectionRow<'_>> {
         let listed = self.section_listed(order, &leaving);
-        let items: Vec<_> = listed.iter().map(Listed::item).collect();
+        let items: Vec<_> = listed.iter().map(|agent| agent.item(flows)).collect();
         tree::order(&items).into_iter().map(|node| section_row(&listed, node)).collect()
     }
 
-    pub(crate) fn section_attention(&self, order: &[u64], leaving: impl Fn(&Aim) -> bool) -> Option<&str> {
+    pub(crate) fn section_attention<'a>(
+        &'a self,
+        order: &[u64],
+        leaving: impl Fn(&Aim) -> bool,
+        flows: &'a AgentFlows,
+    ) -> Option<&'a str> {
         let listed = self.section_listed(order, &leaving);
-        loudest(listed.into_iter().filter_map(Listed::status).filter(|status| needs_you(status)))
+        let attention = |agent: Listed<'a>| {
+            let key = match agent {
+                Listed::Here((_, _, pane)) => PaneKey::Here(pane.id),
+                Listed::There(row) => PaneKey::there(row.seen, row.pane.id),
+            };
+            flows.get(&key).and_then(|team| team.attention.as_deref()).or_else(|| agent.status())
+        };
+        loudest(listed.into_iter().filter_map(attention).filter(|s| needs_you(s)))
     }
 
     pub(crate) fn there_place(&self, agent: &ThereAgent<'_>) -> String {
