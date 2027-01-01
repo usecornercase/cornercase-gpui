@@ -11,7 +11,7 @@ use std::sync::Arc;
 
 use gpui::{
     AnyElement, App, Context, Div, InteractiveElement as _, IntoElement as _, MouseButton, ParentElement as _,
-    Styled as _, Window, div, px,
+    StatefulInteractiveElement as _, Styled as _, Window, div, px,
 };
 
 use super::{SettingsPanel, widgets};
@@ -89,9 +89,38 @@ impl SettingsPanel {
             .children(self.colour_groups(&snap, window, cx))
             .child(Self::transparency_group(&snap, cx))
             .child(Self::shape_group(&snap, cx))
+            .child(Self::sidebar_group(cx))
             .child(self.share_group(&snap, cx))
             .children(Self::warning_list(&snap))
             .into_any_element()
+    }
+
+    fn toggle_list(key: &str, on: bool, cx: &mut Context<Self>) {
+        Store::get(cx).update(cx, |store, cx| {
+            if let Err(error) = store.set_pref(key, if on { "false" } else { "true" }, cx) {
+                store.toast(format!("{error:#}"), crate::store::ToastKind::Error, cx);
+            }
+        });
+    }
+
+    fn sidebar_group(cx: &mut Context<Self>) -> Div {
+        let store = Store::get(cx);
+        let prefs = &store.read(cx).prefs;
+        let row = |key: &'static str, label: &'static str, note: &'static str, on: bool| {
+            let switch = widgets::switch(key, on).on_click(cx.listener(move |_, _, _, cx| {
+                Self::toggle_list(key, on, cx);
+            }));
+            widgets::row(key == "show_projects", widgets::label(label, note), switch, div())
+        };
+        let projects =
+            row("show_projects", "Show Projects", "List projects and groups in the sidebar.", prefs.show_projects);
+        let workspaces = row(
+            "show_workspaces",
+            "Show Workspaces",
+            "List workspaces and their tabs or agents.",
+            prefs.show_workspaces,
+        );
+        widgets::group("Sidebar", widgets::card().child(projects).child(workspaces))
     }
 
     fn appearance_heading(cx: &mut Context<Self>) -> Div {

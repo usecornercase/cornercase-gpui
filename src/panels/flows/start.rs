@@ -290,7 +290,10 @@ impl StartFlow {
 
     fn command(&self, cx: &App) -> Result<(String, Vec<String>), String> {
         let plan = self.flow_plan(cx)?;
-        Ok((plan.flow.clone(), Store::get(cx).read(cx).with_view(plan.args())))
+        Ok((
+            plan.flow.clone(),
+            Store::get(cx).read(cx).job_with_view(plan.args(self.with_releases(cx, cli::Releases::start_folded))),
+        ))
     }
 
     fn start(&mut self, name: String, command: Vec<String>, cx: &mut Context<Self>) {
@@ -397,7 +400,7 @@ impl StartFlow {
         ))
     }
 
-    fn with_releases<T>(&self, cx: &App, then: impl FnOnce(&cli::Releases<'_>) -> T) -> T {
+    fn with_releases<'a, T>(&'a self, cx: &'a App, then: impl FnOnce(&cli::Releases<'a>) -> T) -> T {
         let store = Store::get(cx).read(cx);
         let run_on = self.run_on.read(cx);
         let machine = run_on.machine().map(|name| (name, run_on.release(cx)));

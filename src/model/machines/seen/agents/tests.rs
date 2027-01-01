@@ -10,7 +10,7 @@ fn session() -> Session {
 }
 
 fn rows(session: &Session) -> Vec<SectionRow<'_>> {
-    session.section_agents(&session.project_order(), |_| false)
+    session.section_agents(&session.project_order(), |_| false, &AgentFlows::default())
 }
 
 fn named(row: &SectionRow<'_>) -> String {
@@ -124,7 +124,7 @@ fn a_machine_with_no_snapshot_adds_no_rows() {
 fn a_workspace_leaving_there_takes_its_agents_with_it_and_its_children_elsewhere_become_roots() {
     let session = session();
     let leaving = |aim: &Aim| aim.workspace == ThereId::heard(7);
-    let rows = session.section_agents(&session.project_order(), leaving);
+    let rows = session.section_agents(&session.project_order(), leaving, &AgentFlows::default());
     let walked: Vec<_> = rows.iter().map(|row| (named(row), row.depth())).collect();
     assert_eq!(walked, expected(&[("here 11", 0), ("here 9", 0), ("vps 20", 0), ("vps 18", 0)]));
 }
@@ -167,8 +167,8 @@ fn a_working_agent_behind_a_fold_says_nothing() {
     assert_eq!(there_row(&rows, "vps", 9).attention(), None);
 }
 
-fn attention_of(session: &Session) -> Option<&str> {
-    session.section_attention(&session.project_order(), |_| false)
+fn attention_of(session: &Session) -> Option<String> {
+    session.section_attention(&session.project_order(), |_| false, &AgentFlows::default()).map(str::to_owned)
 }
 
 fn here_pane(session: &mut Session, pane: u64) -> &mut PaneInfo {
@@ -183,14 +183,14 @@ fn the_agents_title_sees_a_waiting_agent_under_a_folded_parent_here() {
     let child = here_pane(&mut session, 9);
     child.parent = Some(11);
     child.status = Some("waiting".into());
-    assert_eq!(attention_of(&session), Some("waiting"));
+    assert_eq!(attention_of(&session).as_deref(), Some("waiting"));
 }
 
 #[test]
 fn the_agents_title_sees_a_waiting_agent_under_a_folded_parent_on_a_machine() {
     let mut session = folded(9);
     there_pane(&mut session, 13).status = Some("waiting".into());
-    assert_eq!(attention_of(&session), Some("waiting"));
+    assert_eq!(attention_of(&session).as_deref(), Some("waiting"));
 }
 
 #[test]
@@ -198,7 +198,7 @@ fn the_agents_title_marks_the_loudest_of_its_agents() {
     let mut session = session();
     here_pane(&mut session, 9).status = Some("done".into());
     there_pane(&mut session, 18).status = Some("failed".into());
-    assert_eq!(attention_of(&session), Some("failed"));
+    assert_eq!(attention_of(&session).as_deref(), Some("failed"));
 }
 
 #[test]
@@ -206,7 +206,7 @@ fn working_agents_give_the_agents_title_no_mark() {
     let mut session = session();
     here_pane(&mut session, 9).status = Some("working".into());
     there_pane(&mut session, 18).status = Some("working".into());
-    assert_eq!(attention_of(&session), None);
+    assert_eq!(attention_of(&session).as_deref(), None);
 }
 
 #[test]
@@ -214,7 +214,7 @@ fn a_workspace_leaving_there_gives_the_agents_title_no_mark() {
     let mut session = session();
     there_pane(&mut session, 13).status = Some("waiting".into());
     let leaving = |aim: &Aim| aim.workspace == ThereId::heard(7);
-    assert_eq!(session.section_attention(&session.project_order(), leaving), None);
+    assert_eq!(session.section_attention(&session.project_order(), leaving, &AgentFlows::default()), None);
 }
 
 #[test]

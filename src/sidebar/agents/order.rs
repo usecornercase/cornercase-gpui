@@ -1,27 +1,6 @@
 use std::collections::{HashMap, HashSet};
 
-use crate::model::{MachineSeen, PaneThere, SectionRow, Session, ThereId};
-
-#[derive(Debug, Clone, PartialEq, Eq, Hash)]
-pub(super) enum PaneKey {
-    Here(u64),
-    There(PaneThere),
-}
-
-impl PaneKey {
-    fn there(seen: &MachineSeen, pane: ThereId) -> Self {
-        Self::There(PaneThere { machine: seen.name.clone(), boot: seen.boot.clone(), pane })
-    }
-}
-
-impl From<&SectionRow<'_>> for PaneKey {
-    fn from(row: &SectionRow<'_>) -> Self {
-        match row {
-            SectionRow::Here(row) => Self::Here(row.pane.id),
-            SectionRow::There(row) => Self::there(row.agent.seen, row.agent.pane.id),
-        }
-    }
-}
+use crate::model::{PaneKey, SectionRow, Session};
 
 #[derive(Default)]
 pub(crate) struct AgentOrder {
@@ -48,7 +27,7 @@ impl AgentOrder {
     }
 
     fn prune(&mut self, session: &Session) -> bool {
-        let live = live_keys(session);
+        let live = session.live_agents().map(|(key, _)| key).collect::<HashSet<_>>();
         let mut changed = false;
         self.saved.retain(|parent, siblings| {
             let count = siblings.len();
@@ -107,18 +86,6 @@ fn retain_hidden_slots(saved: &[PaneKey], visible: &[&PaneKey]) -> Vec<PaneKey> 
         .collect();
     merged.extend(reordered.cloned());
     merged
-}
-
-fn live_keys(session: &Session) -> HashSet<PaneKey> {
-    let here = session.tabs().flat_map(|tab| &tab.panes).filter(|pane| pane.agent.is_some());
-    let there = session.machines.iter().flat_map(|seen| {
-        seen.workspaces()
-            .flat_map(|ws| &ws.tabs)
-            .flat_map(|tab| &tab.panes)
-            .filter(|pane| pane.agent.is_some())
-            .map(|pane| PaneKey::there(seen, pane.id))
-    });
-    here.map(|pane| PaneKey::Here(pane.id)).chain(there).collect()
 }
 
 pub(super) struct Source {

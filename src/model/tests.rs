@@ -144,7 +144,7 @@ fn the_session_tree_hangs_a_child_under_its_parent_in_another_workspace() {
         ..Default::default()
     };
     let rows: Vec<(u64, u64, usize)> = session
-        .section_agents(&[2, 1], |_| false)
+        .section_agents(&[2, 1], |_| false, &agent_flows::AgentFlows::default())
         .iter()
         .filter_map(|row| match row {
             SectionRow::Here(row) => Some((row.pane.id, row.workspace, row.depth)),
@@ -181,9 +181,9 @@ fn an_agent_counts_its_children_on_any_session() {
         agent(6, "4")
     );
     let session: Session = parse(&text);
-    assert_eq!(session.agent_children(4), 2);
-    assert_eq!(session.agent_children(5), 0);
-    assert_eq!(session.agent_children(99), 0);
+    assert_eq!(session.agent_children(4, &agent_flows::AgentFlows::default()), 2);
+    assert_eq!(session.agent_children(5, &agent_flows::AgentFlows::default()), 0);
+    assert_eq!(session.agent_children(99, &agent_flows::AgentFlows::default()), 0);
 }
 
 #[test]

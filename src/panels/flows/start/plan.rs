@@ -195,21 +195,24 @@ fn flag(name: &str, value: Option<&String>) -> Vec<String> {
 }
 
 impl Plan {
-    pub(super) fn args(&self) -> Vec<String> {
-        let mut command = self.args_in(project_args(self.project));
+    pub(super) fn args(&self, folded: bool) -> Vec<String> {
+        let mut command = self.args_in(project_args(self.project), folded);
         if self.focus {
             command.push("--focus".into());
         }
         command
     }
 
-    pub(super) fn args_there(&self, spot: &Spot) -> Vec<String> {
-        self.args_in(spot.starting_args())
+    pub(super) fn args_there(&self, spot: &Spot, folded: bool) -> Vec<String> {
+        self.args_in(spot.starting_args(), folded)
     }
 
-    fn args_in(&self, place: Vec<String>) -> Vec<String> {
+    fn args_in(&self, place: Vec<String>, folded: bool) -> Vec<String> {
         let mut command = args(&["flow", "run", &self.flow, "--json"]);
         command.extend(place);
+        if folded {
+            command.push("--folded".into());
+        }
         command.extend(match &self.task {
             Task::Prompt(prompt) => flag("--prompt", Some(prompt)),
             Task::Issue { key, source, prompt } => {

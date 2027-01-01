@@ -718,7 +718,7 @@ pub(super) fn pages_matching(pages: &[String], query: &str) -> Vec<String> {
 }
 
 const APPEARANCE_KEYWORDS: &str = "appearance theme themes colour colours color colors palette light dark system \
-    transparency opacity glass blur contrast terminal presets import export";
+    transparency opacity glass blur contrast terminal presets import export sidebar show projects show workspaces";
 
 static APPEARANCE_WORDS: LazyLock<String> = LazyLock::new(|| {
     let presets =

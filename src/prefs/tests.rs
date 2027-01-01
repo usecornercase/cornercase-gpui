@@ -77,3 +77,24 @@ fn a_file_beside_the_settings_never_takes_their_name() {
     let same = Path::new("/x/relaunch.json");
     assert_eq!(beside(same, "relaunch.json"), Path::new("/x/window-relaunch.json"));
 }
+
+#[test]
+fn sidebar_switches_default_to_visible_and_keep_the_other_settings() {
+    let old = Prefs::parse(r#"{"long_lines":"cut","show_projects":false}"#);
+    assert!(!old.show_projects && old.show_workspaces);
+    let initial = Prefs::parse(r#"{"long_lines":"cut"}"#);
+    assert!(initial.show_projects && initial.show_workspaces);
+    for projects in [true, false] {
+        for workspaces in [true, false] {
+            let next = initial
+                .with("show_projects", &projects.to_string())
+                .expect("projects")
+                .with("show_workspaces", &workspaces.to_string())
+                .expect("workspaces");
+            let saved = Prefs::parse(&serde_json::to_string(&next).expect("json"));
+            assert_eq!((saved.show_projects, saved.show_workspaces), (projects, workspaces));
+            assert!(!saved.wraps());
+        }
+    }
+    assert!(old.with("show_projects", "yes").is_err());
+}

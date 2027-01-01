@@ -20,6 +20,7 @@ pub(crate) enum Feature {
     FlowPersonas,
     PersonaCatalogue,
     SectionFolds,
+    StartFolded,
 }
 
 impl Feature {
@@ -41,6 +42,7 @@ impl Feature {
             Self::FlowPersonas => Version::new(0, 13, 117),
             Self::PersonaCatalogue => Version::new(0, 13, 118),
             Self::SectionFolds => Version::new(0, 14, 1),
+            Self::StartFolded => Version::new(0, 14, 14),
         }
     }
 
@@ -77,6 +79,10 @@ pub(crate) enum Lacks<'a> {
 }
 
 impl<'a> Releases<'a> {
+    pub(crate) fn start_folded(&self) -> bool {
+        matches!(self.here, Release::Read(Some(_))) && self.lacks(Feature::StartFolded).is_none()
+    }
+
     pub(crate) fn lacks(&self, feature: Feature) -> Option<Lacks<'a>> {
         if feature.on(self.server) != Has::Yes {
             return Some(Lacks::Server(self.server));

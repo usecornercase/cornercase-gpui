@@ -83,9 +83,13 @@ impl Root {
             return cards.child(self.bots_card(cx));
         }
         let look = &self.side.look.current;
-        let arrangement = look.arrangement;
+        let arrangement = look.layout();
         let folds = self.section_folds(cx).unwrap_or_default();
-        let room = Room::of(arrangement, folds, look.agents_section);
+        let room = Room::of(arrangement, folds, look.agents());
+        if arrangement == Arrangement::AgentsOnly {
+            let agents = self.agents_section(folds.agents, cx).map(|d| d.flex_1().min_h_0());
+            return cards.child(card().min_w_0().min_h_0().children(agents).child(sidebar_footer(cx)));
+        }
         if arrangement == Arrangement::SideBySide {
             return self.side_by_side(cards, folds, room, cx);
         }
@@ -102,9 +106,16 @@ impl Root {
     }
 
     fn lists(&self, arrangement: Arrangement, folds: SectionFolds, room: Room, cx: &mut Context<Self>) -> Div {
+        if arrangement == Arrangement::WorkspacesOnly {
+            return self.workspaces_section(folds.workspaces, cx);
+        }
         let projects = self.projects_section(folds.projects, cx);
         match arrangement {
-            Arrangement::Tree | Arrangement::SideBySide => projects,
+            Arrangement::Tree
+            | Arrangement::SideBySide
+            | Arrangement::ProjectsOnly
+            | Arrangement::WorkspacesOnly
+            | Arrangement::AgentsOnly => projects,
             Arrangement::ProjectsOnTop => {
                 let workspaces = self.workspaces_section(folds.workspaces, cx);
                 self.stack((projects, folds.projects), (workspaces, folds.workspaces), room.stack_drags, cx)
@@ -160,7 +171,7 @@ impl Root {
     }
 
     pub(super) fn main_card_width(&self) -> f32 {
-        if self.side.look.current.arrangement == Arrangement::SideBySide {
+        if self.side.look.current.layout() == Arrangement::SideBySide {
             self.pair_width.size() - GAP - self.projects_column()
         } else {
             self.sidebar_width.size()
@@ -171,7 +182,7 @@ impl Root {
         ((self.pair_width.size() - GAP) * PROJECTS_SHARE).clamp(PROJECTS_MIN, PROJECTS_MAX).round()
     }
 
-    fn listing(&self, session: &Session) -> Listing {
+    pub(super) fn listing(&self, session: &Session) -> Listing {
         let look = &self.side.look.current;
         let place = self.side.machine_place.clone();
         let shown = match &place {
@@ -182,8 +193,8 @@ impl Root {
         Listing {
             shown,
             groups: Rc::new(session.groups.iter().map(|g| g.id).collect()),
-            tree: look.arrangement == Arrangement::Tree,
-            tabs: look.tabs_in_sidebar,
+            tree: look.layout() == Arrangement::Tree,
+            tabs: look.sidebar_tabs(),
             place,
             now: crate::panels::queue::now(),
             counts: look.counts,

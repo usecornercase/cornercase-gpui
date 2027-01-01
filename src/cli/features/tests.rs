@@ -140,3 +140,18 @@ fn bot_asks_came_in_0_13_101() {
     let newer = Releases { here: Release::Read(Some(Version::new(0, 13, 101))), ..releases };
     assert_eq!(newer.lacks(Feature::BotAsks), None);
 }
+
+#[test]
+fn starting_a_flow_folded_requires_every_release_to_be_known_and_new_enough() {
+    let v = |patch| Some(Version::new(0, 14, patch));
+    let mut releases = Releases { server: v(14), here: Release::Read(v(14)), machine: None };
+    assert!(releases.start_folded());
+    for older in [v(13), None] {
+        assert!(!Releases { here: Release::Read(older), ..releases }.start_folded());
+        assert!(!Releases { server: older, ..releases }.start_folded());
+        assert!(!Releases { machine: Some(("lab", older)), ..releases }.start_folded());
+    }
+    releases.machine = Some(("lab", v(15)));
+    assert!(releases.start_folded());
+    assert!(!Releases { here: Release::Unread, ..releases }.start_folded());
+}

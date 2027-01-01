@@ -71,7 +71,7 @@ fn not_a_code_workspace(path: &str) -> String {
     format!("{} is not a VS Code workspace: choose a {CODE_WORKSPACE} file", file_name(path))
 }
 
-fn open_args(path: &str, group: Option<u64>) -> Vec<String> {
+pub(super) fn open_args(path: &str, group: Option<u64>) -> Vec<String> {
     let mut args = cmd(&["open", path]);
     if let Some(group) = group {
         args.extend(cmd(&["--into", &group.to_string()]));
@@ -80,7 +80,7 @@ fn open_args(path: &str, group: Option<u64>) -> Vec<String> {
     args
 }
 
-fn import_args(path: &str, group: Option<u64>) -> Vec<String> {
+pub(super) fn import_args(path: &str, group: Option<u64>) -> Vec<String> {
     let mut args = open_args(path, group);
     args.push("--json".into());
     args

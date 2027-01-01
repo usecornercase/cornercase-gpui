@@ -70,3 +70,9 @@ fn by_comes_after_the_agent_and_its_role_and_before_the_model() {
 fn no_bot_no_by() {
     assert!(!agent_details(&agent(), Some("work"), None, &Look::default()).contains("by "));
 }
+
+#[test]
+fn a_role_without_an_agent_has_no_empty_detail_or_separator() {
+    let lead = PaneInfo { role: Some("orchestrator".into()), ..PaneInfo::<u64>::default() };
+    assert_eq!(agent_details(&lead, None, None, &Look::default()), "orchestrator");
+}

@@ -10,6 +10,9 @@ use crate::theme::fades;
 
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub(crate) enum Arrangement {
+    ProjectsOnly,
+    WorkspacesOnly,
+    AgentsOnly,
     SideBySide,
     ProjectsOnTop,
     WorkspacesOnTop,
@@ -21,6 +24,7 @@ pub(crate) enum Arrangement {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct Look {
     pub arrangement: Arrangement,
+    pub visibility: (bool, bool),
     pub tabs_in_sidebar: bool,
     pub agents_section: bool,
     pub account_mark: bool,
@@ -41,6 +45,7 @@ impl Default for Look {
     fn default() -> Self {
         Self {
             arrangement: Arrangement::default(),
+            visibility: (true, true),
             tabs_in_sidebar: false,
             agents_section: false,
             account_mark: false,
@@ -60,6 +65,27 @@ impl Default for Look {
 }
 
 impl Look {
+    pub(crate) fn follow_visibility(&mut self, prefs: &crate::prefs::Prefs) {
+        self.visibility = (prefs.show_projects, prefs.show_workspaces);
+    }
+
+    pub(crate) fn layout(&self) -> Arrangement {
+        match self.visibility {
+            (true, true) => self.arrangement,
+            (true, false) => Arrangement::ProjectsOnly,
+            (false, true) => Arrangement::WorkspacesOnly,
+            (false, false) => Arrangement::AgentsOnly,
+        }
+    }
+
+    pub(super) fn agents(&self) -> bool {
+        self.agents_section || self.visibility != (true, true)
+    }
+
+    pub(crate) fn sidebar_tabs(&self) -> bool {
+        self.tabs_in_sidebar && self.visibility.1
+    }
+
     pub(crate) fn model_of<Id>(&self, pane: &PaneInfo<Id>) -> Option<String> {
         pane.model.clone().filter(|_| self.model)
     }
@@ -135,6 +161,7 @@ pub(crate) fn parse(text: &str) -> anyhow::Result<Look> {
     let value = |key: &str| described.settings.iter().find(|s| s.key == key).map(|s| &s.value);
     let on = |key: &str| value(key).and_then(Value::as_bool).unwrap_or(true);
     Ok(Look {
+        visibility: (true, true),
         arrangement: value("sidebar").and_then(Value::as_str).map_or(Arrangement::Tree, arrangement),
         tabs_in_sidebar: value("tabs").and_then(Value::as_str) == Some("sidebar"),
         agents_section: value("agents_section").and_then(Value::as_bool).unwrap_or(false),
@@ -193,7 +220,8 @@ impl Root {
         });
     }
 
-    fn take_look(&mut self, look: Look, cx: &mut gpui::Context<Self>) {
+    fn take_look(&mut self, mut look: Look, cx: &mut gpui::Context<Self>) {
+        look.follow_visibility(&self.store.read(cx).prefs);
         let settings = look.account_settings();
         self.store.update(cx, |s, cx| s.take_account_settings(settings, cx));
         self.side.look.current = look;

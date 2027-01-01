@@ -30,7 +30,9 @@ impl Session {
     }
 
     pub(crate) fn agent_needing_you(&self, here: Option<u64>) -> Option<u64> {
-        let rows = agent_tree(&self.placed_agents(&self.project_order()), true);
+        let mut placed = self.placed_agents(&self.project_order());
+        placed.retain(|(_, _, pane)| pane.agent.is_some());
+        let rows = agent_tree(&placed, None);
         let start = rows.iter().position(|row| Some(row.pane.id) == here).map_or(0, |at| at + 1);
         let mut in_turn = (0..rows.len()).map(|k| rows[(start + k) % rows.len()].pane);
         in_turn.find(|p| p.status.as_deref().is_some_and(needs_you)).map(|p| p.id)

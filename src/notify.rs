@@ -45,6 +45,14 @@ pub(crate) enum InstallState {
     Failed(String),
 }
 
+pub(crate) struct FlowConsent {
+    pub boot: String,
+    pub workspace: u64,
+    pub panes: Vec<u64>,
+}
+
+impl gpui::EventEmitter<FlowConsent> for Notifier {}
+
 pub(crate) struct Notifier {
     store: Entity<Store>,
     events: Option<Stream>,
@@ -199,7 +207,11 @@ impl Notifier {
         self.events = store::follow_until(
             cx,
             args(&["events", "--notices", "--host", "--json"]),
-            |this, line, cx| this.on_line(&line, cx),
+            move |this, line, cx| {
+                if generation == this.generation {
+                    this.on_line(&line, cx);
+                }
+            },
             move |this, err, cx| this.ended(generation, &err, cx),
         );
         self.store.update(cx, Store::bot_stream_started);
@@ -250,6 +262,11 @@ impl Notifier {
     }
 
     fn message(&mut self, message: &Message, cx: &mut Context<Self>) {
+        if message.kind == "flow-consent"
+            && let (Some(boot), Some(workspace)) = (self.boot.clone(), message.workspace)
+        {
+            cx.emit(FlowConsent { boot, workspace, panes: message.panes.clone() });
+        }
         let store = self.store.read(cx);
         let looking = telling::Looking::of(self.active, store.sheet, store.routines_of().is_some());
         if telling::dropped(message, &looking, |key| store.busy(key)) {

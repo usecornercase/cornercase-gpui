@@ -141,11 +141,13 @@ pub(crate) enum Renaming {
     Here(Target),
     There(Aim),
     Bot(String),
+    Agent(agents::AgentEdit),
 }
 
-pub(crate) struct Rename {
+pub(crate) struct Rename<Field = Entity<TextField>> {
     pub what: Renaming,
-    pub field: Entity<TextField>,
+    pub field: Field,
+    _blur: Option<gpui::Subscription>,
     initial: String,
 }
 
@@ -156,6 +158,9 @@ pub(crate) struct SideState {
     pub folds: folds::Folds,
     pub there_folds: machine_rows::ThereFolds,
     pub(crate) agent_order: agents::AgentOrder,
+    pub(crate) flow_focus: menus::FlowFocus,
+    pub(crate) flows: crate::model::agent_flows::AgentFlows,
+    pub(crate) personal: agents::Personal,
     agent_preview: Weak<()>,
     pub look: look::Looks,
     pub sizes: arrange::Sizes,
@@ -201,10 +206,36 @@ impl Root {
             )
     }
 
-    pub(crate) fn sidebar_part(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> Drawn {
+    pub(crate) fn sidebar_part(&mut self, _: &mut Window, cx: &mut Context<Self>) -> Drawn {
         self.parts.spots.clear();
         let element = self.sidebar_cards(cx).size_full().into_any_element();
         Drawn { element, counted: self.parts.counted.take() }
+    }
+
+    fn loading_probe(&self, key: &crate::model::PaneKey, cx: &Context<Self>) -> Option<impl IntoElement + use<>> {
+        let ticket = self.side.flows.loading_ticket(key)?;
+        let root = cx.weak_entity();
+        Some(
+            gpui::canvas(
+                |_, _, _| (),
+                move |bounds, (), window, _| {
+                    if !bounds.intersects(&window.content_mask().bounds) {
+                        return;
+                    }
+                    window.on_next_frame(move |_, cx| {
+                        let _ = root.update(cx, |this, cx| this.team_painted(ticket, cx));
+                    });
+                },
+            )
+            .absolute()
+            .inset_0(),
+        )
+    }
+
+    fn team_painted(&mut self, ticket: u64, cx: &mut Context<Self>) {
+        if self.side.flows.after_paint(ticket) {
+            cx.notify();
+        }
     }
 
     fn sidebar_header(&self, cx: &mut Context<Self>) -> Div {
@@ -214,7 +245,7 @@ impl Root {
     }
 
     pub(crate) fn sidebar_extent(&self) -> f32 {
-        if self.side.look.current.arrangement == Arrangement::SideBySide {
+        if self.side.look.current.layout() == Arrangement::SideBySide {
             self.pair_width.size()
         } else {
             self.sidebar_width.size()

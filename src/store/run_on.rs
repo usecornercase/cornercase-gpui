@@ -162,7 +162,7 @@ impl Store {
         let StartHere { doing, done, failed, command } = start;
         let dialog = self.shown_dialog();
         let id = self.start_job(Busy::new(start_key(dialog.unwrap_or_default()), doing), cx);
-        let command = self.with_view(command);
+        let command = self.job_with_view(command);
         run_job(cx, id, command, move |this: &mut Self, result, cx| match result {
             Ok(_) => {
                 this.show_local(cx);

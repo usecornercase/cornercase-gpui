@@ -38,26 +38,29 @@ fn ids(choices: &[(u64, String)]) -> Vec<u64> {
 #[test]
 fn a_task_runs_as_the_prompt_in_the_chosen_project() {
     let plan = plan("Quick", Some(3), None, &task(" Fix the login form ", "", "")).expect("plans");
-    assert_eq!(plan.args(), ["flow", "run", "Quick", "--json", "--project", "3", "--prompt=Fix the login form"]);
+    assert_eq!(plan.args(false), ["flow", "run", "Quick", "--json", "--project", "3", "--prompt=Fix the login form"]);
 }
 
 #[test]
 fn an_issue_typed_in_the_dialog_is_the_task_and_a_typed_branch_names_the_worktree() {
     let typed = Typed { focus: true, ..task("", " ENG-42 ", "fix-login") };
     let plan = plan("Quick", None, None, &typed).expect("plans");
-    assert_eq!(plan.args(), ["flow", "run", "Quick", "--json", "--issue=ENG-42", "--worktree=fix-login", "--focus"]);
+    assert_eq!(
+        plan.args(false),
+        ["flow", "run", "Quick", "--json", "--issue=ENG-42", "--worktree=fix-login", "--focus"]
+    );
 }
 
 #[test]
 fn a_task_typed_beside_an_issue_replaces_the_issue_task() {
     let plan = plan("Quick", None, None, &task(" Fix the login form ", "ENG-42", "")).expect("plans");
-    assert_eq!(plan.args(), ["flow", "run", "Quick", "--json", "--issue=ENG-42", "--prompt=Fix the login form"]);
+    assert_eq!(plan.args(false), ["flow", "run", "Quick", "--json", "--issue=ENG-42", "--prompt=Fix the login form"]);
 }
 
 #[test]
 fn a_value_that_starts_with_a_hyphen_goes_joined_to_its_flag() {
     let plan = plan("Quick", None, None, &task("--help is wrong", "", "")).expect("plans");
-    assert_eq!(plan.args()[4..], ["--prompt=--help is wrong"]);
+    assert_eq!(plan.args(false)[4..], ["--prompt=--help is wrong"]);
 }
 
 #[test]
@@ -71,7 +74,7 @@ fn an_issue_runs_on_its_key_and_tracker_and_leaves_untouched_names_to_cornercase
     let issue = issue();
     let plan = plan("Full issue", Some(4), Some(&issue), &on_issue(&issue.branch, &issue.workspace_name()));
     assert_eq!(
-        plan.expect("plans").args(),
+        plan.expect("plans").args(false),
         ["flow", "run", "Full issue", "--json", "--project", "4", "--issue=#482", "--source=github", "--focus"]
     );
 }
@@ -80,7 +83,7 @@ fn an_issue_runs_on_its_key_and_tracker_and_leaves_untouched_names_to_cornercase
 fn an_issue_sends_the_branch_and_the_workspace_name_once_they_are_edited() {
     let plan = plan("Quick", Some(4), Some(&issue()), &on_issue("feat/482-returns", "Returns crash")).expect("plans");
     assert_eq!(
-        plan.args()[7..],
+        plan.args(false)[7..],
         ["--source=github", "--worktree=feat/482-returns", "--workspace-name=Returns crash", "--focus"]
     );
 }
@@ -102,7 +105,7 @@ fn the_issue_task_is_prefilled_with_its_line_breaks() {
 #[test]
 fn a_task_of_several_lines_runs_whole() {
     let plan = plan("Quick", Some(3), None, &task(" Fix the login form\nthen test it\n", "", "")).expect("plans");
-    assert_eq!(plan.args().last().map(String::as_str), Some("--prompt=Fix the login form\nthen test it"));
+    assert_eq!(plan.args(false).last().map(String::as_str), Some("--prompt=Fix the login form\nthen test it"));
 }
 
 #[test]
@@ -128,7 +131,7 @@ fn an_edited_task_runs_on_the_issue_and_leaves_its_untouched_names_to_cornercase
     let typed = retold(" Fix #482, test first ", &issue.branch, &issue.workspace_name());
     let plan = plan("Quick", Some(4), Some(&issue), &typed).expect("plans");
     assert_eq!(
-        plan.args()[4..],
+        plan.args(false)[4..],
         ["--project", "4", "--issue=#482", "--source=github", "--prompt=Fix #482, test first", "--focus"]
     );
 }
@@ -138,7 +141,7 @@ fn an_edited_task_keeps_an_edited_branch_and_workspace_name() {
     let plan = plan("Quick", Some(4), Some(&issue()), &retold("Only the tests", "fix/482", "Returns crash"));
     let plan = plan.expect("plans");
     assert_eq!(
-        plan.args()[8..],
+        plan.args(false)[8..],
         ["--prompt=Only the tests", "--worktree=fix/482", "--workspace-name=Returns crash", "--focus"]
     );
 }
@@ -225,13 +228,13 @@ fn each_picked_account_goes_with_its_agent() {
         AccountPick { agent: "codex".into(), folder: String::new() },
     ];
     let typed = Typed { accounts, ..task("Fix it", "", "") };
-    let args = plan("Quick", Some(4), None, &typed).expect("a plan").args();
+    let args = plan("Quick", Some(4), None, &typed).expect("a plan").args(false);
     assert!(args.windows(4).any(|w| w == ["--account", "claude=work", "--account", "codex="]), "{args:?}");
 }
 
 #[test]
 fn a_flow_on_a_machine_names_it_and_its_project_and_moves_no_window() {
-    let args = plan("Quick", Some(4), None, &task("Fix it", "", "")).expect("a plan").args_there(&shop_on_vps());
+    let args = plan("Quick", Some(4), None, &task("Fix it", "", "")).expect("a plan").args_there(&shop_on_vps(), false);
     assert_eq!(args, ["flow", "run", "Quick", "--json", "--machine", "vps", "--project", "8", "--prompt=Fix it"]);
 }
 
@@ -240,7 +243,7 @@ fn a_flow_on_a_machine_keeps_its_issue_and_accounts() {
     let issue = IssueTask { key: "#7".into(), source: "github".into(), ..IssueTask::default() };
     let accounts = vec![AccountPick { agent: "claude".into(), folder: "home".into() }];
     let typed = Typed { accounts, ..task("", "", "") };
-    let args = plan("Quick", Some(4), Some(&issue), &typed).expect("a plan").args_there(&shop_on_vps());
+    let args = plan("Quick", Some(4), Some(&issue), &typed).expect("a plan").args_there(&shop_on_vps(), false);
     assert!(args.windows(2).any(|pair| pair == ["--account", "claude=home"]), "{args:?}");
     assert!(args.contains(&"--issue=#7".to_string()), "{args:?}");
     assert!(args.contains(&"--source=github".to_string()), "{args:?}");
@@ -249,7 +252,7 @@ fn a_flow_on_a_machine_keeps_its_issue_and_accounts() {
 
 #[test]
 fn a_flow_started_without_a_pick_names_no_account() {
-    let args = plan("Quick", Some(4), None, &task("Fix it", "", "")).expect("a plan").args();
+    let args = plan("Quick", Some(4), None, &task("Fix it", "", "")).expect("a plan").args(false);
     assert!(!args.contains(&"--account".to_string()));
 }
 
@@ -274,7 +277,7 @@ fn an_issue_on_a_machine_not_read_yet_keeps_nothing_of_this_computer() {
 fn a_task_and_branch_left_as_the_machine_made_them_are_not_sent() {
     let there = issue().there(Some(&made_there()));
     let typed = retold(&there.task(), &there.branch, &there.workspace_name());
-    let args = plan("Quick", Some(4), Some(&there), &typed).expect("a plan").args_there(&shop_on_vps());
+    let args = plan("Quick", Some(4), Some(&there), &typed).expect("a plan").args_there(&shop_on_vps(), false);
     assert!(args.contains(&"--issue=#482".to_string()), "{args:?}");
     assert!(!args.iter().any(|arg| arg.starts_with("--prompt") || arg.starts_with("--worktree")), "{args:?}");
 }
@@ -283,7 +286,7 @@ fn a_task_and_branch_left_as_the_machine_made_them_are_not_sent() {
 fn a_task_edited_over_the_machines_goes_as_typed() {
     let there = issue().there(Some(&made_there()));
     let typed = retold("Do it my way", "mine/7", &there.workspace_name());
-    let args = plan("Quick", Some(4), Some(&there), &typed).expect("a plan").args_there(&shop_on_vps());
+    let args = plan("Quick", Some(4), Some(&there), &typed).expect("a plan").args_there(&shop_on_vps(), false);
     assert!(args.contains(&"--prompt=Do it my way".to_string()), "{args:?}");
     assert!(args.contains(&"--worktree=mine/7".to_string()), "{args:?}");
 }
@@ -306,26 +309,26 @@ fn the_note_and_hints_name_whose_prompt_template_makes_the_task() {
 fn a_start_that_closes_its_agents_once_merged_sends_the_flag() {
     let typed = Typed { close_when_merged: true, ..task("Fix it", "", "") };
     let plan = plan("Quick", Some(3), None, &typed).expect("plans");
-    assert!(plan.args().contains(&"--close-when-merged".to_string()));
+    assert!(plan.args(false).contains(&"--close-when-merged".to_string()));
 }
 
 #[test]
 fn a_start_left_open_sends_no_close_when_merged_flag() {
     let plan = plan("Quick", Some(3), None, &task("Fix it", "", "")).expect("plans");
-    assert!(!plan.args().iter().any(|a| a == "--close-when-merged"));
+    assert!(!plan.args(false).iter().any(|a| a == "--close-when-merged"));
 }
 
 #[test]
 fn a_start_on_a_machine_sends_the_close_when_merged_flag_too() {
     let typed = Typed { close_when_merged: true, ..task("Fix it", "", "") };
     let plan = plan("Quick", Some(3), None, &typed).expect("plans");
-    assert!(plan.args_there(&shop_on_vps()).contains(&"--close-when-merged".to_string()));
+    assert!(plan.args_there(&shop_on_vps(), false).contains(&"--close-when-merged".to_string()));
 }
 
 #[test]
 fn a_start_that_frees_the_builds_sends_both_flags_in_order() {
     let typed = Typed { close_when_merged: true, free_builds: true, ..task("Fix it", "", "") };
-    let args = plan("Quick", Some(3), None, &typed).expect("plans").args();
+    let args = plan("Quick", Some(3), None, &typed).expect("plans").args(false);
     let at = |flag: &str| args.iter().position(|a| a == flag).expect("the flag");
     assert_eq!(at("--free-builds"), at("--close-when-merged") + 1);
 }
@@ -333,7 +336,7 @@ fn a_start_that_frees_the_builds_sends_both_flags_in_order() {
 #[test]
 fn free_builds_never_goes_without_the_close() {
     let typed = Typed { free_builds: true, ..task("Fix it", "", "") };
-    let args = plan("Quick", Some(3), None, &typed).expect("plans").args();
+    let args = plan("Quick", Some(3), None, &typed).expect("plans").args(false);
     assert!(!args.iter().any(|a| a == "--free-builds" || a == "--close-when-merged"));
 }
 
@@ -341,5 +344,15 @@ fn free_builds_never_goes_without_the_close() {
 fn a_start_on_a_machine_sends_the_free_builds_flag_too() {
     let typed = Typed { close_when_merged: true, free_builds: true, ..task("Fix it", "", "") };
     let plan = plan("Quick", Some(3), None, &typed).expect("plans");
-    assert!(plan.args_there(&shop_on_vps()).contains(&"--free-builds".to_string()));
+    assert!(plan.args_there(&shop_on_vps(), false).contains(&"--free-builds".to_string()));
+}
+
+#[test]
+fn a_supported_start_requests_one_fold_at_either_destination() {
+    let plan = plan("Quick", Some(4), None, &task("Fix it", "", "")).expect("plan");
+    assert_eq!(plan.args(true), ["flow", "run", "Quick", "--json", "--project", "4", "--folded", "--prompt=Fix it"]);
+    assert_eq!(
+        plan.args_there(&shop_on_vps(), true),
+        ["flow", "run", "Quick", "--json", "--machine", "vps", "--project", "8", "--folded", "--prompt=Fix it"]
+    );
 }

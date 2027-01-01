@@ -252,3 +252,12 @@ fn a_bot_event_is_read_as_a_bot_event() {
     let Some(Event::Bot(event)) = parse_event(line) else { panic!("not a bot event") };
     assert_eq!(event.bot, "ops");
 }
+
+#[test]
+fn flow_consent_exposes_the_workspace_and_pane_without_reading_the_message() {
+    let data = r#"{"event":"message","kind":"flow-consent","message":"…","workspace":6,"panes":[9]}"#;
+    let Some(Event::Message(request)) = parse_event(data) else { panic!("consent") };
+    assert_eq!(request.kind, "flow-consent");
+    assert_eq!(request.workspace, Some(6));
+    assert_eq!(request.panes, [9]);
+}

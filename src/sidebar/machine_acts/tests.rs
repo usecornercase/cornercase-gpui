@@ -85,3 +85,59 @@ fn a_machine_out_of_reach_says_why_and_greys_the_fold() {
     let entries = there_agent_entries(Err("vps unreachable".into()), pane_aim(true));
     assert_eq!(labels(&entries), [("vps unreachable".to_string(), false), ("Collapse".to_string(), false)]);
 }
+
+#[test]
+fn a_linked_loading_group_offers_each_role_tab_even_without_local_notices() {
+    let line = crate::test_util::fixture!("flows/startup.jsonl").lines().nth(2).expect("starting");
+    let mut session: crate::model::Session = serde_json::from_str(line).expect("linked server");
+    let seen = &session.machines[0];
+    let aim = PaneAim { machine: seen.name.clone(), boot: seen.boot.clone(), pane: ThereId::heard(7), collapse: true };
+    let entries = labels(&member_tabs(&session, &aim));
+    assert_eq!(entries.len(), 5);
+    assert_eq!(entries[0], ("Show role1".to_string(), true));
+    let saved = members(&session, &aim).remove(0);
+    let place = saved.resolve(&session).expect("current tab");
+    let ws = &mut session.machines[0].projects[0].workspaces[1];
+    let tab = &mut ws.tabs[1];
+    assert_eq!(place.tab, Some(tab.id));
+    tab.id = ThereId::heard(401);
+    assert_eq!(saved.resolve(&session).expect("moved").tab, Some(ThereId::heard(401)));
+    let original = session.machines[0].projects[0].workspaces[1].tabs[1].panes[0].role.take();
+    assert!(saved.resolve(&session).is_err());
+    session.machines[0].projects[0].workspaces[1].tabs[1].panes[0].role = original;
+    let tab = session.machines[0].projects[0].workspaces[1].tabs.remove(1);
+    assert!(saved.resolve(&session).is_err());
+    session.machines[0].projects[0].workspaces[1].tabs.push(tab);
+    session.machines[0].boot = "another".into();
+    assert!(saved.resolve(&session).is_err());
+    assert!(member_tabs(&session, &aim).is_empty());
+}
+
+#[test]
+fn an_expanded_linked_group_keeps_the_exited_roles_shell_available_from_agents() {
+    let line = crate::test_util::fixture!("flows/startup.jsonl").lines().nth(2).expect("startup");
+    let mut session: crate::model::Session = serde_json::from_str(line).expect("linked server");
+    let ws = &mut session.machines[0].projects[0].workspaces[1];
+    ws.tabs[0].panes[0].collapsed = false;
+    let shell = &mut ws.tabs[2].panes[0];
+    shell.agent = None;
+    shell.status = None;
+    ws.run.as_mut().expect("run").exited.push("role2".into());
+    let mut flows = crate::model::agent_flows::AgentFlows::default();
+    flows.reconcile(&session);
+    let seen = &session.machines[0];
+    let key = crate::model::PaneKey::there(seen, ThereId::heard(7));
+    assert!(flows.expand(&key));
+    let rows = session.section_agents(&session.project_order(), |_| false, &flows);
+    let lead = rows.iter().find(|r| crate::model::PaneKey::from(*r) == key).expect("lead");
+    let crate::model::SectionRow::There(row) = lead else { panic!("linked") };
+    assert!(flows.summary(&key).is_none());
+    assert_eq!(flows.details(&key, "shell".into()), "Flow needs attention · role2 exited · shell");
+    assert_eq!(flows.status(&key, None), None);
+    let aim = row.fold_aim();
+    assert!(flows.show_members(&key));
+    assert!(labels(&member_tabs(&session, &aim)).contains(&("Show role2".into(), true)));
+    let menu = members(&session, &aim);
+    let role = menu.iter().find(|m| m.role == "role2").expect("shell");
+    assert_eq!(role.resolve(&session).expect("live tab").tab, Some(row.agent.workspace.tabs[2].id));
+}

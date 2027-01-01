@@ -61,16 +61,93 @@ fn there_agent_entries(reach: Result<(), String>, aim: PaneAim) -> Vec<Entry> {
     }
 }
 
+struct Member {
+    pane: crate::model::PaneThere,
+    workspace: crate::model::ThereId,
+    role: String,
+}
+
+impl Member {
+    fn resolve(&self, session: &crate::model::Session) -> Result<MachinePlace, String> {
+        let aim = &self.pane;
+        let seen = aim.sighted(&session.machines)?;
+        let place = session.place_holding_panes((&aim.machine, &aim.boot), &[aim.pane]);
+        let current = seen.pane(aim.pane).and_then(|p| p.role.as_ref());
+        place
+            .filter(|place| place.workspace == self.workspace && current == Some(&self.role))
+            .ok_or_else(|| format!("{} is no longer on {}", self.role, aim.machine))
+    }
+
+    fn entry(self) -> Entry {
+        let label = format!("Show {}", self.role);
+        item(label, move |this, _, cx| {
+            this.store.update(cx, |s, cx| {
+                let result = s
+                    .session
+                    .as_ref()
+                    .ok_or_else(|| "The session is no longer available".to_owned())
+                    .and_then(|view| self.resolve(view));
+                match result {
+                    Ok(place) => s.pick_machine_place(place, cx),
+                    Err(why) => s.not_sent(&why, cx),
+                }
+            });
+        })
+    }
+}
+
+fn members(session: &crate::model::Session, aim: &PaneAim) -> Vec<Member> {
+    let Some(seen) = session.machine(&aim.machine).filter(|m| m.boot == aim.boot) else { return Vec::new() };
+    let Some(ws) = seen.workspaces().find(|w| w.tabs.iter().flat_map(|t| &t.panes).any(|p| p.id == aim.pane)) else {
+        return Vec::new();
+    };
+    ws.tabs
+        .iter()
+        .flat_map(|tab| &tab.panes)
+        .filter(|p| p.id != aim.pane)
+        .filter_map(|p| {
+            let pane = crate::model::PaneThere { machine: seen.name.clone(), boot: seen.boot.clone(), pane: p.id };
+            Some(Member { pane, workspace: ws.id, role: p.role.clone()? })
+        })
+        .collect()
+}
+
+fn member_tabs(session: &crate::model::Session, aim: &PaneAim) -> Vec<Entry> {
+    members(session, aim).into_iter().map(Member::entry).collect()
+}
+
 impl Root {
     pub(super) fn open_there_agent_menu(
         &mut self,
-        aim: &PaneAim,
+        (aim, parent): (&PaneAim, bool),
         at: Point<Pixels>,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        let reach = self.store.read(cx).reach_pane(aim).map(|_| ());
-        self.open_menu(at, there_agent_entries(reach, aim.clone()), window, cx);
+        let key = crate::model::PaneThere { machine: aim.machine.clone(), boot: aim.boot.clone(), pane: aim.pane };
+        let key = crate::model::PaneKey::There(key);
+        let Some(session) = self.session.as_ref() else { return };
+        let mut entries =
+            if self.side.flows.loading(&key) { Vec::new() } else { self.agent_entries(key.clone(), "section-agent") };
+        if self.side.flows.show_members(&key) {
+            let reach = self.store.read(cx).reach_pane(aim);
+            match reach {
+                Ok(_) => entries.extend(member_tabs(session, aim)),
+                Err(why) if self.side.flows.loading(&key) => entries.push(resting(why)),
+                Err(_) => {}
+            }
+        }
+        let parent = parent && !self.side.flows.loading(&key);
+        if parent && self.side.flows.held(&key) && aim.collapse {
+            entries.push(item("Expand", move |this, _, cx| {
+                this.side.flows.expand(&key);
+                cx.notify();
+            }));
+        } else if parent {
+            let reach = self.store.read(cx).reach_pane(aim).map(|_| ());
+            entries.extend(there_agent_entries(reach, aim.clone()));
+        }
+        self.open_menu(at, entries, window, cx);
     }
 
     pub(super) fn open_there_menu(
