@@ -667,6 +667,26 @@ dependencies = [
 ]
 
 [[package]]
+name = "botijo"
+version = "0.1.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "25779486499e8869973521ee89fcefd3992d0e1769111eaac6ea5221527e402f"
+dependencies = [
+ "unicode-normalization",
+]
+
+[[package]]
+name = "botijo-gpui"
+version = "0.1.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "274aba4289e48a8d5666dcbed8bb4d040e80897cfc18af45ddeead4b9fde5726"
+dependencies = [
+ "botijo",
+ "gpui",
+ "image",
+]
+
+[[package]]
 name = "bstr"
 version = "1.13.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -1154,11 +1174,12 @@ dependencies = [
 
 [[package]]
 name = "cornercase-gpui"
-version = "0.1.157"
+version = "0.1.158"
 dependencies = [
  "anyhow",
  "base64 0.22.1",
  "block2",
+ "botijo-gpui",
  "core-foundation 0.10.0",
  "core-video",
  "embed-resource",
@@ -6004,6 +6025,15 @@ name = "unicode-linebreak"
 version = "0.1.5"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "3b09c83c3c29d37506a3e260c08c03743a6bb66a9cd432c6934ab501a190571f"
+
+[[package]]
+name = "unicode-normalization"
+version = "0.1.26"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "75cd3fb03d5288b3ba9a1ee103ac7e9cbb59f0b03d64f8ddfcc04dd42758a85d"
+dependencies = [
+ "tinyvec",
+]
 
 [[package]]
 name = "unicode-properties"

@@ -136,7 +136,7 @@ impl Root {
             .py(px(7.))
             .rounded(px(radius::card() - 4.))
             .when(dim, |d| d.opacity(DOWN_OPACITY))
-            .child(self.bot_face(self.store.read(cx).face_of(&bot.key()), bot, busy))
+            .child(self.bot_face(bot, (busy, dim), cx))
             .child(self.bot_text(bot, &state, &gid, cx));
         Self::bot_row_acts(row.on_hover(hover_listener(gid, cx)), bot, cx).into_any_element()
     }
@@ -159,7 +159,14 @@ impl Root {
         }))
     }
 
-    fn bot_face(&self, colour: u8, bot: &Bot, busy: bool) -> Div {
+    fn bot_face(&self, bot: &Bot, (busy, down): (bool, bool), cx: &Context<Self>) -> Div {
+        let routine = self.store.read(cx).bots_at(&bot.home).is_some_and(|bots| bots.runs.answering(&bot.id));
+        let face = ui::botijo::face(
+            SharedString::from(format!("sidebar-bot-face-{}", bot.key().tag())),
+            &bot.id,
+            bot.mood((routine, down)),
+            FACE,
+        );
         let mark = if busy {
             Some(orbits::badge(Some("working"), &self.parts.spots, 1.))
         } else if bot.asks.is_empty() {
@@ -180,7 +187,7 @@ impl Root {
                 .bg(colours::raised_hover())
                 .child(mark)
         });
-        div().relative().flex_none().child(ui::face::face(colour, FACE)).children(status)
+        div().relative().flex_none().child(face).children(status)
     }
 
     fn bot_text(&self, bot: &Bot, state: &RowState, gid: &SharedString, cx: &mut Context<Self>) -> Div {

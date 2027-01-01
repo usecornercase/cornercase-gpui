@@ -5,7 +5,7 @@ use gpui::{
 
 use crate::dialogs;
 use crate::keymap::{Command, keys_of};
-use crate::model::bots::{IDEAS, face_of_name};
+use crate::model::bots::{IDEAS, Mood};
 use crate::platform::Os;
 use crate::store::Store;
 use crate::theme::{colours, radius};
@@ -25,7 +25,7 @@ pub(crate) fn lobby(cx: &App) -> impl IntoElement + use<> {
         .flex_col()
         .items_center()
         .gap(px(12.))
-        .child(ui::face::crowd(&IDEAS.map(|(name, _)| face_of_name(name)), FACE).mb(px(8.)))
+        .child(ui::botijo::crowd("bots-lobby-face", &IDEAS.map(|(name, _)| name), FACE).mb(px(8.)))
         .child(div().text_size(px(20.)).font_weight(FontWeight::SEMIBOLD).text_center().child(lobby.heading()))
         .children(lobby.lines().into_iter().map(|line| ui::emblem_line(line).text_size(px(13.))))
         .when(lobby.makes(), |d| d.child(new_bot_button()))
@@ -90,7 +90,12 @@ fn idea(at: usize, name: &'static str, about: &'static str) -> impl IntoElement 
         .border_color(colours::border())
         .cursor_pointer()
         .hover(|s| s.bg(colours::hover()))
-        .child(div().absolute().left(px(12.)).top(px(12.)).child(ui::face::face(face_of_name(name), IDEA_FACE)))
+        .child(div().absolute().left(px(12.)).top(px(12.)).child(ui::botijo::face(
+            ("bots-lobby-idea-face", at),
+            name,
+            Mood::Idle,
+            IDEA_FACE,
+        )))
         .child(div().w_full().text_size(px(12.5)).font_weight(FontWeight::SEMIBOLD).child(name))
         .child(div().w_full().text_size(px(12.)).text_color(colours::muted()).child(about))
         .on_click(move |_: &ClickEvent, window, cx| dialogs::new_bot_for(name, about, window, cx))

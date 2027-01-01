@@ -161,5 +161,6 @@ Some parts come from other projects and keep their licences:
 - The text field (`src/ui/text_field.rs` and `src/ui/text_field/element.rs`) is adapted from gpui 0.2.2's `examples/input.rs`, copyright Zed Industries, under Apache-2.0 ([LICENSE-GPUI](LICENSE-GPUI)).
 - The icons in `assets/icons/` are [Lucide](https://lucide.dev)'s, under ISC ([assets/icons/LICENSE](assets/icons/LICENSE)), with thinner strokes and two of them filled; the `status-*` and `window-*` icons are this project's own.
 - The file-type icons in `assets/file-icons/` are glyphs of [Seti UI](https://github.com/jesseweed/seti-ui) and [Nerd Fonts](https://github.com/ryanoasis/nerd-fonts), under MIT ([assets/file-icons/LICENSE](assets/file-icons/LICENSE)).
+- Bots' faces are drawn by [botijo](https://github.com/zamarrowski/botijo) (the `botijo-gpui` crate), copyright Sergio Zamarro, under MIT; the releases' third-party notices carry its licence.
 - The terminal palettes in `assets/themes/` are those of Tokyo Night, Catppuccin, Dracula, Gruvbox, Nord, Rosé Pine and Solarized, under MIT ([assets/themes/LICENSE](assets/themes/LICENSE)).
 - The website in `site/` is set in [Archivo](https://github.com/Omnibus-Type/Archivo) and [JetBrains Mono](https://github.com/JetBrains/JetBrainsMono), under the SIL Open Font License, which the site's npm packages carry.

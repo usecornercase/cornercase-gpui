@@ -58,19 +58,6 @@ fn a_last_line_reads_leniently() {
 }
 
 #[test]
-fn a_bot_keeps_its_face_colour() {
-    assert_eq!(face_colour("prs"), face_colour("prs"));
-    assert!(FACE_COLOURS.contains(&face_colour("news")));
-}
-
-#[test]
-fn bots_get_different_face_colours() {
-    let ids = ["prs", "news", "ops", "univ", "gestor", "issues"];
-    let colours: std::collections::HashSet<u8> = ids.iter().map(|id| face_colour(id)).collect();
-    assert!(colours.len() > 3);
-}
-
-#[test]
 fn words_keep_their_underscores_and_signs() {
     let shown = |text: &str| says(Some(&last("bot", text)), (false, false));
     assert_eq!(shown("Renamed fix_ci_482 to fix_ci_483"), Says::Line("Renamed fix_ci_482 to fix_ci_483".into()));

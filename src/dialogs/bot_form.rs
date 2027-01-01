@@ -74,7 +74,6 @@ pub(crate) struct BotForm {
     chat: ChatRow,
     follow: FollowBox,
     secrets: SecretsRow,
-    face: Option<u8>,
     more: More,
 }
 
@@ -154,7 +153,6 @@ impl BotForm {
             chat: ChatRow::new(&mode, cx),
             follow: FollowBox::new(&mode, cx),
             secrets: SecretsRow::new(cx),
-            face: None,
             more: More::new(&mode, cx),
             mode,
         };
@@ -293,18 +291,13 @@ impl BotForm {
         let Some(agent) = self.agent().cloned() else { return };
         let typed = self.typed(&agent, cx);
         let dialog = cx.entity_id().as_u64();
-        let face = self.shown_face(cx);
         if let Some(editing) = self.editing() {
-            let picked = self.face.map(|face| (BotKey::here(&editing.id), face));
             match editing.save(dialog_starts(cx), &agent, &typed) {
                 Save::Waits => {}
-                Save::Closes => {
-                    Store::get(cx).update(cx, |s, cx| s.keep_picked_face(picked, cx));
-                    close(cx);
-                }
+                Save::Closes => close(cx),
                 Save::Sends(command) => {
                     let name = editing.before.name.clone();
-                    Store::get(cx).update(cx, |s, cx| s.save_bot(command, (&name, picked), dialog, cx));
+                    Store::get(cx).update(cx, |s, cx| s.save_bot(command, &name, dialog, cx));
                 }
             }
             return;
@@ -315,7 +308,7 @@ impl BotForm {
         match new_args(&agent, &typed) {
             Ok(command) => {
                 let name = typed.name.trim().to_string();
-                Store::get(cx).update(cx, |s, cx| s.create_bot(command, (&name, face), dialog, cx));
+                Store::get(cx).update(cx, |s, cx| s.create_bot(command, &name, dialog, cx));
             }
             Err(NotSent::Access) => {
                 self.error = Some(CHOOSE_ACCESS);

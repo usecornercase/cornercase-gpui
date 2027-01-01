@@ -12,11 +12,9 @@ use crate::model::place::Moved;
 use crate::panels::queue;
 use crate::platform::Os;
 
-pub(crate) use self::faces::load_faces;
 use self::talk::Call;
 
 mod asks;
-mod faces;
 mod follow;
 mod manage;
 mod routines;
@@ -280,7 +278,6 @@ impl Store {
             self.toast_with(format!("{label} was removed"), ToastKind::Info, copy, cx);
         }
         self.close_dialog_naming(key, cx);
-        self.forget_face(key, cx);
         cx.notify();
     }
 
