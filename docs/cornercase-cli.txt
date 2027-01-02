@@ -1,4 +1,4 @@
-cornercase 0.14.17: the help of every command and subcommand, in the order of `cornercase --help`.
+cornercase 0.14.42: the help of every command and subcommand, in the order of `cornercase --help`.
 Made by tools/cornercase-cli.sh, which runs CORNERCASE_BIN, else cornercase on the PATH.
 
 ================================================================ cornercase status
@@ -53,8 +53,9 @@ held_sends (how many messages `cornercase send` holds until the person in the pa
 typing), draft (true while it has text a person typed and has not sent), account_restart
 (waiting while it waits for its turn to end to restart on another account), pid (its
 shell's process id), memory (the bytes its shell and the programs under it use, while that setting is
-on), compacted (true while the context is empty because the conversation was just compacted) and
-since (when the agent took its status, as the server saw it, in UTC); new ones only ever go at the
+on), compacted (true while the context is empty because the conversation was just compacted),
+since (when the agent took its status, as the server saw it, in UTC) and asleep (true while the
+agent sleeps: its processes ended, its pane kept until it wakes); new ones only ever go at the
 end. Values are as in the
 JSON (true or false, context as a number, full paths), with - where there is none and a space for a tab or line break in a name.
 With --json, it prints {"panes": [...]}, one object per pane with the columns as keys and null
@@ -895,11 +896,11 @@ Options:
       --worktree <BRANCH>         The workspace on this branch, looked up in the project this runs in, else the shown one
       --project <ID>              A project and its workspaces
       --remove-worktree           Also remove the workspace's git worktree from disk
-      --agent                     Close the agent in --pane with what it started there, as its close agent in the window does; nothing is removed from disk
+      --agent                     Close the agent in --pane with what it started there, as its close agent in the window does; a flow run ends unless --keep; nothing is removed from disk
       --force                     Remove it even when git would lose changes
       --unlock                    Unlock a locked worktree first, as the window's unlock and remove does; changes still need --force
       --check                     Only say what removing it would lose, or with --agent what would close, as the window's dialog does; nothing stops
-      --keep                      With --agent, keep what it closes with the workspace's closed agents, so agents reopen brings it back
+      --keep                      With --agent, keep what it closes with the workspace's closed agents, so agents reopen brings it back, with its flow run
       --tabs <IDS>                With --agent, the tabs its --check listed: refuse, and close nothing, if it would now close another
       --stops <IDS>               With --agent, the panes its --check listed as stops: refuse, and close nothing, if it would now stop another
       --json                      Print the check, or with --agent what was closed, as JSON
@@ -915,11 +916,13 @@ worktrees of a flow's roles that go with it, the teardown), and stops nothing. -
 the dialog's unlock and remove does; changes still need --force.
 --agent closes the agent in --pane as its close agent in the window does, without asking: its tab
 and the tabs of the agents it started in the same workspace, at any depth. For a member of a flow
-run, its whole team closes and the run ends. Agents it started elsewhere keep running. Nothing is
-removed from disk, a worktree and its branch stay (close --workspace ID --remove-worktree removes
-a worktree). With --check it only says what would stop and keep running. --keep keeps what it
-closes with the workspace's closed agents, as agents close does: agents reopen brings it back and
-agents forget drops it; without it the agent is closed for good. --tabs and --stops take the lists
+run, its whole team closes and the run ends for good (use agents close, or --keep, to keep the run
+to reopen later). Agents it started elsewhere keep running. Nothing is removed from disk, a
+worktree and its branch stay (close --workspace ID --remove-worktree removes a worktree). With
+--check it only says what would stop and keep running. --keep keeps what it closes with the
+workspace's closed agents, as agents close does: agents reopen brings it back (a flow's team with
+its run) and agents forget drops it; without it the agent is closed for good, and a flow run ends.
+--tabs and --stops take the lists
 of --check --json: if the agent started something since, it is refused and nothing closes.
 --boot BOOT says which run of the server the id is from: `boot` in `status --json`, or in a machine's
 entry there. Ids last one run, so a server that restarted since refuses, nothing closes, and the
@@ -1371,7 +1374,7 @@ Options:
       --remote <DESTINATION>      Run the command against the cornercase of another machine, through ssh: a host from ~/.ssh/config, or user@host (or set CORNERCASE_REMOTE)
       --remote-command <COMMAND>  How to run cornercase there, as sh reads it, or on a Windows machine its path (~\ for the profile folder) [default: cornercase, also looked for in ~/.local/bin, ~/.cargo/bin and Homebrew's folders]
       --when <WHEN>               free: wait in line until a machine has the memory it needs (its flow's, else the default in Settings › Machines), then start there; entries start in the order they were added [possible values: free]
-      --machine <NAME>            With --when free: auto for this computer or any linked machine with the project, or one machine's name [default: auto]
+      --machine <NAME>            With --when free: auto for this computer or any linked machine with the project, 'this computer' for this one only, or one machine's name [default: auto]
       --every <EVERY>             Make a routine that repeats: 30m, 2h, 3d, 2w, 'day 09:00', 'weekday 09:00' or 'monday 09:00'. At least 30 minutes apart; each run gets its own worktree from the up-to-date default branch (for a bot, a new conversation)
       --flow <FLOW>               Run this flow, in each run of a routine or once with --when free; the prompt is its task
       --cleanup                   Remove a routine run's workspace when it finishes, if nothing would be lost
@@ -1406,7 +1409,7 @@ Options:
       --remote <DESTINATION>      Run the command against the cornercase of another machine, through ssh: a host from ~/.ssh/config, or user@host (or set CORNERCASE_REMOTE)
       --remote-command <COMMAND>  How to run cornercase there, as sh reads it, or on a Windows machine its path (~\ for the profile folder) [default: cornercase, also looked for in ~/.local/bin, ~/.cargo/bin and Homebrew's folders]
       --when <WHEN>               free: wait in line until a machine has the memory it needs (its flow's, else the default in Settings › Machines), then start there; entries start in the order they were added [possible values: free]
-      --machine <NAME>            With --when free: auto for this computer or any linked machine with the project, or one machine's name [default: auto]
+      --machine <NAME>            With --when free: auto for this computer or any linked machine with the project, 'this computer' for this one only, or one machine's name [default: auto]
       --every <EVERY>             Make a routine that repeats: 30m, 2h, 3d, 2w, 'day 09:00', 'weekday 09:00' or 'monday 09:00'. At least 30 minutes apart; each run gets its own worktree from the up-to-date default branch (for a bot, a new conversation)
       --flow <FLOW>               Run this flow, in each run of a routine or once with --when free; the prompt is its task
       --cleanup                   Remove a routine run's workspace when it finishes, if nothing would be lost
@@ -1695,10 +1698,11 @@ Options:
       --profile <NAME>            Start it with the accounts of this profile; an empty name is each agent's own login [default: the default accounts]
       --account <AGENT=ACCOUNT>   Start that agent with this account, over the default ones; AGENT= is its own login. Give it once per agent
       --machine <NAME>            Do it on this machine, as `cornercase machines` names it: ids are then that machine's, as `status --json` lists them under machines, and so are its accounts and trackers. `auto` picks this computer or the linked machine with the project and the most free memory, and takes the ids here; it exits 8 when none has room
-      --close-when-merged         Close the team's agents, as agents close does, once the run's pull request has merged and none of them has worked for 3 minutes; the workspace's ▶ or agents reopen brings them back
+      --close-when-merged         Close the team's agents, as agents close does, once the run's pull request has merged and none of them has worked for 3 minutes, or 10 minutes after cornercase sees the merge of a pull request it saw open, cutting a turn still going (a shell in the team's tabs, someone typing or an agent of your own at work keep them open); the workspace's ▶ or agents reopen brings them back
       --free-builds               With --close-when-merged, also free the build folders of the run's worktrees once its agents close, as worktrees free-builds does without --force; the worktrees and their branches stay
       --folded                    Start the orchestrator collapsed in the agents section, its team hidden under its row
-      --ignore-memory             With --machine NAME, start the run even when that machine has less free memory than the flow needs
+      --ignore-memory             Start the run without checking that this computer, or the machine of --machine NAME, has the free memory the flow needs
+      --when-free                 When this computer has less free memory than the flow needs, or other work already waits for room, queue the run to start here once there is room
       --fresh                     Make a missing branch from the up-to-date default branch, as a routine's run does: fetch the remote first (origin, else the first one) and fail with git's reason if that fails [default: settings → worktrees → new branches]
       --no-fresh                  Make a missing branch from the project's HEAD, whatever settings → worktrees → new branches says
       --focus                     Also show it in the window, or in the view with --view, which otherwise stay as they are
@@ -1741,7 +1745,11 @@ command says so on stderr when it happens. A built-in flow deleted in Settings �
 and keeps its name: a project's flow named like it does not run either.
 
 With --close-when-merged the run's agents close, as `agents close` does, once the run's pull request has merged
-and nothing in the workspace has worked, waited, started or been typed into for 3 minutes. Nothing is removed: the workspace's ▶ or
+and nothing in the workspace has worked, waited, started or been typed into for 3 minutes. Ten minutes after
+cornercase sees the merge (a pull request it saw open first; typing in one of the team's agents starts them over) it
+closes them anyway, cutting the turn of any still at work (a wait on the checks of a pull request that already
+merged, say), as `agents close --force` does; a shell in the team's tabs, someone typing in one of its agents or an
+agent of your own that is at work or cannot resume still keeps them open. Nothing is removed: the workspace's ▶ or
 `agents reopen` brings each agent back in its own conversation (opencode and custom agents start over), and a reopen
 keeps them open. A flow that leaves the commits has no pull request, so it is refused. It needs a server that knows the
 `flow-close-when-merged` feature; `flow close-when-merged` turns it on or off for a run that is already going.
@@ -1769,6 +1777,16 @@ feature. With --machine, --boot BOOT is the `boot` of that machine's entry in `s
 --project was read in: when that machine's server restarted since, nothing is sent there and the exit
 status is 4, and so it is when it restarted after its last report. It needs the `machine-boot` feature.
 
+Without --machine the run starts on this computer, which is checked the same way. When it has less room
+than the flow needs the run starts anyway, the exit status is 0 and a warning on stderr says what it needs
+and what is free; a later release may refuse it instead, with exit status 8, so a script that must start it
+passes --ignore-memory, which skips the check. With --when-free the run is queued instead, on this computer
+only, and so it is when other work already waits for room: it prints `queued ID`, the entry `queue list`
+shows, and why on stderr. With room, and nothing waiting, it starts at once. It needs a server that knows
+the `flow-when-free` feature and takes no --machine (that is `queue add --when free --machine`), --focus,
+--close-when-merged or --folded, which the queue does not keep. Memory that cannot be read is not checked:
+the run starts at once, with --when-free too.
+
 Examples:
   cornercase flow run Quick --prompt 'Fix the login form'
   cornercase flow run 'Bug, test first' --prompt-file bug.md --worktree fix-crash --json
@@ -1777,6 +1795,7 @@ Examples:
   cornercase flow run 'Full issue' --issue '#482' --close-when-merged
   cornercase flow run 'Full issue' --issue '#482' --close-when-merged --free-builds
   cornercase flow run 'Full issue' --issue '#482' --folded
+  cornercase flow run 'Full issue' --issue '#482' --when-free
 
 ================================================================ cornercase flow export
 Print a flow as text to share it: a file to send to a teammate, or to commit
@@ -1965,6 +1984,7 @@ counted from 0, left out when there is none). A first pass that skips a stage sh
 and a restart forgets what was not run.
 
 A run that closes its agents once its pull request merges says so (close_when_merged with --json), and one that frees its builds then too (free_builds).
+Once its pull request merged a run says `pull request merged` instead (`: closing its agents` while it is live and opted in, though a shell in the team's tabs or another hold can keep them open; merged with --json).
 
 A run that has stopped moving (its orchestrator's turn is over or its agent exited, no agent of the team works,
 it has not ended and no wake is being sent) says `stopped moving 50 min ago: …` (stopped with --json, the UTC
@@ -1974,6 +1994,9 @@ A role whose agent exited by itself while its tab is still open says `exited` (e
 role not started yet says `-`, and the run adds the line exited: coder; `cornercase agents reopen --workspace 7` brings
 it back. A run whose orchestrator's agent exited has stopped moving too: `stopped moving 5 min ago: the
 orchestrator's agent exited`.
+
+A role whose `cornercase heavy` command waits for its turn adds `, waiting for room` after its status (turn, with
+its id and state, with --json, also for a running one; `cornercase heavy` says why, and `cornercase heavy start TURN` starts it now).
 
 Examples:
   cornercase flow runs
@@ -2164,7 +2187,7 @@ Options:
   -h, --help                      Print help
 
 It turns on, or with --off turns off, closing a run's agents once its pull request has merged and nothing in
-its workspace has worked, waited, started or been typed into for 3 minutes, as `flow run --close-when-merged` does from the start.
+its workspace has worked, waited, started or been typed into for 3 minutes, or 10 minutes after cornercase sees the merge of a pull request it saw open, even while one works, as `flow run --close-when-merged` does from the start (a shell in the team's tabs, someone typing or an agent of your own at work still keep them open).
 The agents are kept, as `agents close` keeps them: the workspace's ▶ or `agents reopen` brings them back. A flow
 that leaves the commits has no pull request, so it cannot be turned on; --off is always accepted. Without --workspace
 or --worktree it is the workspace this runs in, else the shown one. It sets the choice, never toggles it, so
@@ -2299,7 +2322,7 @@ the server for it before anything else. `contract` is the version of the request
 goes up only when one changes in a way an older client would misread, while new commands, fields
 and events are added without it. `boot` names this run of the server and changes on every restart,
 since ids last only one run; account add, account login, account restart, agents close, agents forget, agents reopen,
-changes base, changes discard, changes file, changes gap, changes list, changes merge-check,
+agents sleep, agents wake, changes base, changes discard, changes file, changes gap, changes list, changes merge-check,
 changes shared, changes stage, changes unstage, changes viewed, clone, close, collapse,
 config project, context, events, expand, files list, files read, files search, flow account, flow
 close-when-merged, flow default, flow delete, flow export, flow files, flow import, flow list,
@@ -2347,8 +2370,8 @@ window, or a view), so size can differ from rect. With --view ID it streams the 
 shows, at the view's size, and follows the view to other tabs (each line carries view and
 projection); it pauses while the view is inactive or has no size, and ends when the view closes.
 The window keeps showing what it showed, also when the tab is not the one on screen. It ends when the tab closes, the
-server stops or what reads it is gone (status 0); stopping it leaves the shells running. A reader that falls behind gets
-fewer lines, each complete.
+server stops or what reads it is gone (status 0); stopping it leaves the shells running. A reader that falls behind, or
+a slow connection with --remote, gets fewer lines, each with the state as it is by then.
 
 With --popup it streams the plugin popup open in the window (see `cornercase plugin run`) instead of a tab:
 one pane, its program's terminal, at the popup's own size, with `popup` naming the plugin and the action,
@@ -2357,8 +2380,8 @@ one pane, its program's terminal, at the popup's own size, with `popup` naming t
 With --patches, each line after the first carries only what changed since the line before: `base` is the
 revision it applies to, and each changed pane has its cursor and what changed of the rest (`lines` by
 row number, `copy` for rows that moved, `wrapped` whole). A complete line, without `base`, comes again
-whenever the layout, a size, the panes or the view change, after the reader fell behind, and when
-`cornercase redraw --surface ID` asks for one.
+whenever the layout, a size, the panes or the view change, sometimes after the reader fell behind, and
+when `cornercase redraw --surface ID` asks for one.
 
 Examples:
   cornercase surface --tab 3 --cols 120 --rows 40
@@ -4246,6 +4269,7 @@ Options:
       --access <ACCESS>           cornercase (the default) or full: it can change any file and run anything, unattended [possible values: cornercase, full]
       --follow <ON|OFF>           on (the default): the bot is told when an agent it starts finishes, and answers in its chat; off: it is not [possible values: on, off]
       --chat-apps <WHEN>          away (the default): its answers reach Telegram and Discord only while you are away; always; off [possible values: away, always, off]
+      --look <LOOK>               The face cornercase draws it with; default: the one its id gives [possible values: default, star, honey, ghost, cat, clover, cherry, mint, cobalt, flower, peach, heart]
       --about <TEXT>              What the bot is for; it goes into bot.md, and the bot sets itself up for it at once
       --json                      Print JSON instead of text
   -h, --help                      Print help
@@ -4274,7 +4298,8 @@ full access only.
 A bot works only while the server runs. With --follow on (the default) it is told when an agent it
 started finishes, and answers in its chat; --follow off tells it nothing. --chat-apps away (the default)
 sends its answers to a paired Telegram or Discord only while you are away, always sends them, off
-never; a message you write to it from there is answered there either way. With --json it prints the
+never; a message you write to it from there is answered there either way. --look picks the face
+every window draws it with; default is the one its id gives. With --json it prints the
 bot as `bot list --json` does; its state is `thinking` while it sets itself up.
 
 Example:
@@ -4333,6 +4358,7 @@ Options:
       --access <ACCESS>           cornercase or full [possible values: cornercase, full]
       --follow <ON|OFF>           on: the bot is told when an agent it starts finishes, and answers in its chat; off: it is not; from its next turn [possible values: on, off]
       --chat-apps <WHEN>          away (the default): its answers reach Telegram and Discord only while you are away; always; off [possible values: away, always, off]
+      --look <LOOK>               The face cornercase draws it with; default: the one its id gives [possible values: default, star, honey, ghost, cat, clover, cherry, mint, cobalt, flower, peach, heart]
       --about <TEXT>              What the bot is for, written to bot.md; an empty one empties it
       --memory <TEXT>             What the bot keeps from one conversation to the next, written to memory.md; an empty one empties it
       --json                      Print JSON instead of text
@@ -4341,7 +4367,8 @@ Options:
 Changes what the bot uses from its next message on; a running answer is not changed. An empty
 --model, --effort or --account goes back to the agent's own; --about writes bot.md (`bot about` prints
 it); --memory replaces memory.md (`bot memory` prints it) and tells the bot's conversation; --follow on|off sets whether the bot is told when an agent it started finishes; --chat-apps
-away|always|off sets when its answers reach Telegram and Discord, at once. The agent cannot
+away|always|off sets when its answers reach Telegram and Discord, and --look its face (default goes
+back to the one its id gives), at once. The agent cannot
 change, because another agent cannot continue the conversation: make another bot instead.
 
 ================================================================ cornercase bot about
@@ -5439,6 +5466,8 @@ Commands:
   close   Close the tabs of a workspace that run agents, to reopen them later
   reopen  Reopen the closed agents of a workspace, each in its own conversation, and start again a running flow's roles whose agent exited
   forget  Forget the closed agents of a workspace, after asking
+  sleep   Put idle agents to sleep: their processes end and they come back in their own conversation when woken
+  wake    Wake sleeping agents, each in its own conversation
   help    Print this message or the help of the given subcommand(s)
 
 Options:
@@ -5448,12 +5477,17 @@ Options:
 
 `close` closes every tab of a workspace (the one you are in, or the one --workspace or --worktree names) that runs a coding agent, whole, and keeps what each agent needs to start again: its conversation, mode and account. Shells and the workspace stay. It refuses when closing would cut an agent's turn, when an agent cannot resume its conversation (opencode, custom agents, an agent with no conversation yet starts a new one) or when other panes share those tabs, unless you pass --force; --check says what would close and closes nothing. A flow's team closes with its orchestrator and the run is kept whole. `reopen` brings the tabs back after the others, each agent in its own conversation (even with resume_agents off), and a flow's orchestrator last with its team's new pane ids. It also starts again, in the panes they were in, a running flow's roles whose agent exited by itself: each in its own conversation when cornercase saw one, else from its role's prompt, and the orchestrator last; that needs no window. `forget` drops what was closed for good, asks first on a terminal and needs --yes in a script, and ends a kept flow run. Closed agents survive a restart of the server and show as `closed_agents` in `status --json`; removing the workspace forgets them.
 
+`sleep` puts agents whose turn is over to sleep: their process and everything it started end, and the pane keeps its place, its id and its last screen. It acts on every agent of the workspace, of the tab --tab names, or of each --pane, and skips, saying why, an agent that works, waits for an answer, shows a dialog, is on screen, runs a command in the background or subagents, started a program that listens on a port (or one listens in its worktree), has a task scheduled, holds a draft, has a message on its way, or cannot resume its conversation (opencode never sleeps); one --pane refused is an error. `wake` brings sleeping agents back, each in its own conversation, and answers once the wake has started; `cornercase send` to a sleeping agent wakes it too and delivers the message once it is back. Sleeping agents show as `asleep` in `status --json` and stay asleep across a restart of the server.
+
 Examples:
   cornercase agents close
   cornercase agents close --worktree fix/login --check
   cornercase agents close --workspace 7 --force --json
   cornercase agents reopen --workspace 7
   cornercase agents forget --workspace 7 --yes
+  cornercase agents sleep --tab 12
+  cornercase agents sleep --pane 31 --json
+  cornercase agents wake --workspace 7
 
 ================================================================ cornercase agents close
 Close the tabs of a workspace that run agents, to reopen them later
@@ -5500,6 +5534,38 @@ Options:
       --boot <BOOT>               Go on only if the server is still this run of it, the `boot` of `status --json`; else nothing is done or printed and the exit status is 4 [default: any run]
   -h, --help                      Print help
 
+================================================================ cornercase agents sleep
+Put idle agents to sleep: their processes end and they come back in their own conversation when woken
+
+Usage: cornercase agents sleep [OPTIONS]
+
+Options:
+      --remote <DESTINATION>      Run the command against the cornercase of another machine, through ssh: a host from ~/.ssh/config, or user@host (or set CORNERCASE_REMOTE)
+      --workspace <ID>            The workspace [default: the one this runs in, else the shown one]
+      --remote-command <COMMAND>  How to run cornercase there, as sh reads it, or on a Windows machine its path (~\ for the profile folder) [default: cornercase, also looked for in ~/.local/bin, ~/.cargo/bin and Homebrew's folders]
+      --worktree <BRANCH>         The workspace on this branch, looked up in the project this runs in, else the shown one
+      --tab <ID>                  Only the agents of this tab
+      --pane <ID>                 Only this pane; give it again for more
+      --json                      Print JSON instead of text
+      --boot <BOOT>               Go on only if the server is still this run of it, the `boot` of `status --json`; else nothing is done or printed and the exit status is 4 [default: any run]
+  -h, --help                      Print help
+
+================================================================ cornercase agents wake
+Wake sleeping agents, each in its own conversation
+
+Usage: cornercase agents wake [OPTIONS]
+
+Options:
+      --remote <DESTINATION>      Run the command against the cornercase of another machine, through ssh: a host from ~/.ssh/config, or user@host (or set CORNERCASE_REMOTE)
+      --workspace <ID>            The workspace [default: the one this runs in, else the shown one]
+      --remote-command <COMMAND>  How to run cornercase there, as sh reads it, or on a Windows machine its path (~\ for the profile folder) [default: cornercase, also looked for in ~/.local/bin, ~/.cargo/bin and Homebrew's folders]
+      --worktree <BRANCH>         The workspace on this branch, looked up in the project this runs in, else the shown one
+      --tab <ID>                  Only the agents of this tab
+      --pane <ID>                 Only this pane; give it again for more
+      --json                      Print JSON instead of text
+      --boot <BOOT>               Go on only if the server is still this run of it, the `boot` of `status --json`; else nothing is done or printed and the exit status is 4 [default: any run]
+  -h, --help                      Print help
+
 ================================================================ cornercase account
 Add, list and remove the accounts agents log in with
 
@@ -5509,7 +5575,7 @@ Commands:
   list     List the accounts of each agent, with their folders
   add      Add an account: a folder of its own the agent keeps its login in
   login    Open a tab that logs an account in again, or the agent's own login
-  remove   Remove an account and its folder; an agent that used it goes back to its own login
+  remove   Remove an account and its folder, unless something uses it
   rename   Give an account a name the window shows; its folder keeps its name
   use      Make an account the default for an agent's new workspaces; open panes keep theirs
   restart  Restart an agent's open tabs on an account, keeping their conversations
@@ -5534,8 +5600,9 @@ instructions, skills); `account list` names the ones that stopped being links. `
 --login` opens a tab that logs the new account in; when a login expires (`account list --check`
 says signed out), `account login AGENT ACCOUNT`, or --system for the agent's own login, opens that
 tab again. Gemini CLI has no login command: start it in a tab of that account and sign in from its
-first screen. Removing an account deletes its folder, never the system's keychain, and an agent
-that used it goes back to its own login.
+first screen. Removing an account deletes its folder, never the system's keychain; it is refused
+while an open pane, a workspace's closed agents, a queue entry, a bot, a profile, the recap or the
+default uses it, and the refusal names them.
 
 account restart takes --boot BOOT, the `boot` of the `status --json` its pane ids come from: a
 server that restarted since refuses, nothing restarts, and it exits with 4.
@@ -5605,7 +5672,7 @@ Options:
   -h, --help                      Print help
 
 ================================================================ cornercase account remove
-Remove an account and its folder; an agent that used it goes back to its own login
+Remove an account and its folder, unless something uses it
 
 Usage: cornercase account remove [OPTIONS] <AGENT> <NAME>
 
@@ -6291,5 +6358,89 @@ Options:
   -f, --follow                    Keep printing what the server writes, until interrupted
       --remote-command <COMMAND>  How to run cornercase there, as sh reads it, or on a Windows machine its path (~\ for the profile folder) [default: cornercase, also looked for in ~/.local/bin, ~/.cargo/bin and Homebrew's folders]
       --path                      Print only where the log is
+  -h, --help                      Print help
+
+================================================================ cornercase heavy
+Run a test or a build once this computer has room for it, one start at a time
+
+Usage: cornercase heavy [OPTIONS] [-- <COMMAND>...]
+       cornercase heavy <COMMAND>
+
+Commands:
+  start   Start a waiting command now, whatever the room
+  forget  Forget what was measured, for one command or for all
+  help    Print this message or the help of the given subcommand(s)
+
+Arguments:
+  [COMMAND]...  The command and its arguments, after --
+
+Options:
+      --remote <DESTINATION>      Run the command against the cornercase of another machine, through ssh: a host from ~/.ssh/config, or user@host (or set CORNERCASE_REMOTE)
+      --remote-command <COMMAND>  How to run cornercase there, as sh reads it, or on a Windows machine its path (~\ for the profile folder) [default: cornercase, also looked for in ~/.local/bin, ~/.cargo/bin and Homebrew's folders]
+      --memory <SIZE>             Free memory the command needs, such as 3GB or 512MB [default: the Settings default]
+      --json                      Print JSON instead of text
+  -h, --help                      Print help
+
+Runs COMMAND once this computer has room for it, one start at a time, so that several agents
+running their tests or builds do not start them all at once. Put it in front of the command, after
+`--`: everything after the `--` is the command's own. Its output, input, signals and exit status
+are the command's, as without the prefix; cornercase only decides when it starts.
+
+A command starts at once when nothing else runs through `cornercase heavy`. Otherwise it waits in
+line, first come first served, until the last command started has stopped growing (at most a
+minute; a command whose own runs were measured is not waited for), memory and CPU are not under
+pressure, and the free memory covers what it needs: --memory, else what its last runs used, else
+what a similar command of the same project used (the same words, then more), else the Settings
+default (Machines › Heavy commands, 3GB). A command that needs more than the computer has still
+runs, alone. A short command whose own runs are known may go ahead of the line when it fits and
+the first in line would not start later because of it. While it waits it prints why on stderr, at
+once and again every 30 s:
+
+  cornercase: waiting for room: 2nd in line, needs 3 GB, 1.2 GB free (running: shop › fix-login › zsh, sh -c ./test)
+
+It runs at a lower CPU priority (nice 10 on Linux and macOS, below normal on Windows) unless
+Settings turns that off. A command run inside another one's turn (CORNERCASE_HEAVY names it) does
+not wait for itself. Ending `cornercase heavy`, or killing it, frees its place.
+
+With no server running, or a server too old to give turns, the command runs at once and
+cornercase says it was not given a turn. Without a command, `cornercase heavy` lists the commands
+that run or wait (--json for their fields), and `cornercase heavy start TURN` starts a waiting one
+now, as the Processes dialog's start now button does. cornercase keeps only figures and digests
+of the words, never the words; `cornercase heavy forget -- COMMAND` forgets what was measured for
+COMMAND run from this folder of its project, and `cornercase heavy forget` forgets everything.
+
+Examples:
+  cornercase heavy -- ./run-tests
+  cornercase heavy --memory 8GB -- ./build --release
+  cornercase heavy
+  cornercase heavy start 3
+  cornercase heavy forget -- ./run-tests
+
+================================================================ cornercase heavy start
+Start a waiting command now, whatever the room
+
+Usage: cornercase heavy start [OPTIONS] <TURN>
+
+Arguments:
+  <TURN>  The turn, as `cornercase heavy` lists it
+
+Options:
+      --json                      Print JSON instead of text
+      --remote <DESTINATION>      Run the command against the cornercase of another machine, through ssh: a host from ~/.ssh/config, or user@host (or set CORNERCASE_REMOTE)
+      --remote-command <COMMAND>  How to run cornercase there, as sh reads it, or on a Windows machine its path (~\ for the profile folder) [default: cornercase, also looked for in ~/.local/bin, ~/.cargo/bin and Homebrew's folders]
+  -h, --help                      Print help
+
+================================================================ cornercase heavy forget
+Forget what was measured, for one command or for all
+
+Usage: cornercase heavy forget [OPTIONS] [-- <COMMAND>...]
+
+Arguments:
+  [COMMAND]...  The command whose figures to forget, after --; all without
+
+Options:
+      --json                      Print JSON instead of text
+      --remote <DESTINATION>      Run the command against the cornercase of another machine, through ssh: a host from ~/.ssh/config, or user@host (or set CORNERCASE_REMOTE)
+      --remote-command <COMMAND>  How to run cornercase there, as sh reads it, or on a Windows machine its path (~\ for the profile folder) [default: cornercase, also looked for in ~/.local/bin, ~/.cargo/bin and Homebrew's folders]
   -h, --help                      Print help
 
