@@ -28,7 +28,7 @@ pub(crate) use self::manage::{
     Arrival, Closes, Creating, Making, Managing, MenuAsk, create_failed, making, remove_failed, rename_failed,
     save_failed,
 };
-pub(crate) use self::mood::{Doing, Mood};
+pub(crate) use self::mood::{Doing, Mood, look_at};
 pub(crate) use self::preview::{Last, Says, says};
 pub(crate) use self::runs::{Aimed, Anchor, Runs, aim};
 pub(crate) use self::secrets::{

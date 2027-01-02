@@ -1,7 +1,21 @@
-use botijo_gpui::{Animate, Botijo, Options, State, botijo};
+use botijo_gpui::{Animate, Botijo, Color, Eyes, Finish, Options, Shape, State, botijo};
 use gpui::{Div, ElementId, ParentElement as _, Styled as _, div, px};
 
-use crate::model::bots::Mood;
+use crate::model::bots::{Mood, look_at};
+
+const LOOKS: [(Shape, Color, Eyes, Finish); 11] = [
+    (Shape::Star, Color::Lilac, Eyes::Oval, Finish::Line),
+    (Shape::Circle, Color::Honey, Eyes::Pill, Finish::Gloss),
+    (Shape::Ghost, Color::Sky, Eyes::Pill, Finish::Glass),
+    (Shape::Cat, Color::Tangerine, Eyes::Dot, Finish::Flat),
+    (Shape::Clover, Color::Lime, Eyes::Pill, Finish::Matte),
+    (Shape::Circle, Color::Cherry, Eyes::Oval, Finish::Crochet),
+    (Shape::Squircle, Color::Mint, Eyes::Pill, Finish::Fuzz),
+    (Shape::Circle, Color::Cobalt, Eyes::Pill, Finish::Plush),
+    (Shape::Flower, Color::Bubblegum, Eyes::Dot, Finish::Pearl),
+    (Shape::Circle, Color::Peach, Eyes::Big, Finish::Gloss),
+    (Shape::Heart, Color::Rose, Eyes::Pill, Finish::Flat),
+];
 
 fn state(mood: Mood) -> State {
     match mood {
@@ -16,7 +30,9 @@ fn state(mood: Mood) -> State {
 }
 
 pub(crate) fn face(id: impl Into<ElementId>, name: &str, mood: Mood, size: f32) -> Botijo {
-    let options = Options::new(name).state(state(mood)).size(f64::from(size)).animate(Animate::Hover);
+    let (shape, color, eyes, finish) = LOOKS[look_at(name, LOOKS.len())];
+    let options = Options::new(name).shape(shape).color(color).eyes(eyes).finish(finish);
+    let options = options.state(state(mood)).size(f64::from(size)).animate(Animate::Hover);
     botijo(id, options)
 }
 

@@ -18,6 +18,12 @@ pub(crate) struct Doing {
     pub down: bool,
 }
 
+pub(crate) fn look_at(name: &str, looks: usize) -> usize {
+    let name = name.trim().to_lowercase();
+    let hash = name.bytes().fold(0x811c_9dc5_u32, |hash, byte| (hash ^ u32::from(byte)).wrapping_mul(0x0100_0193));
+    usize::try_from(hash).unwrap_or_default() % looks.max(1)
+}
+
 impl Bot {
     pub(crate) fn mood(&self, doing: Doing) -> Mood {
         if doing.down {

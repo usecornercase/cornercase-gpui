@@ -72,3 +72,17 @@ fn a_new_message_from_you_clears_the_failure() {
     bots.turn_heard("prs", &Kind::You);
     assert!(!bots.failed("prs"));
 }
+
+#[test]
+fn a_name_always_gets_the_same_look() {
+    assert_eq!(look_at("prs", 11), look_at("prs", 11));
+    assert_eq!(look_at(" PRs ", 11), look_at("prs", 11));
+}
+
+#[test]
+fn names_spread_over_the_looks() {
+    let names = ["prs", "notes", "ops", "news", "mail", "campus", "deploys", "inbox", "standup", "digest"];
+    let looks: std::collections::HashSet<usize> = names.iter().map(|name| look_at(name, 11)).collect();
+    assert!(looks.len() >= 6, "{looks:?}");
+    assert!(looks.iter().all(|at| *at < 11));
+}
