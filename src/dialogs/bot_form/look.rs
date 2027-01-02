@@ -1,16 +1,15 @@
 use gpui::{
-    AnyElement, App, ClickEvent, Context, Div, FontWeight, InteractiveElement as _, IntoElement, ParentElement as _,
+    AnyElement, ClickEvent, Context, Div, FontWeight, InteractiveElement as _, IntoElement, ParentElement as _,
     Stateful, StatefulInteractiveElement as _, Styled as _, Window, div, prelude::FluentBuilder as _, px,
 };
 
-use super::{BotForm, KEEPS_AGENT, Listing, Mode, NO_AGENT, READING, read_failed};
+use super::{BotForm, KEEPS_AGENT, Listing, NO_AGENT, READING, read_failed};
 use crate::cli::Feature;
-use crate::model::bots::{AgentInfo, CORNERCASE, FULL, IDEAS, Mood, about_note, unavailable_line};
+use crate::model::bots::{AgentInfo, CORNERCASE, FULL, IDEAS, Mood, about_note, look_at, unavailable_line};
 use crate::store::Store;
 use crate::theme::{colours, radius};
 use crate::ui;
 
-const HERO: f32 = 68.;
 const IDEA_FACE: f32 = 14.;
 const THROUGH: &str = "Through cornercase";
 const FULL_ACCESS: &str = "Full access";
@@ -18,14 +17,6 @@ const FULL_NOTE: &str = "Changes any file and runs anything, unattended.";
 const TRY: &str = "Or start from an idea";
 
 impl BotForm {
-    pub(super) fn hero(&self, cx: &App) -> Div {
-        let name = match &self.mode {
-            Mode::Edit(editing) => editing.id.clone(),
-            Mode::New => self.name.read(cx).text().trim().to_string(),
-        };
-        div().flex().justify_center().pb(px(4.)).child(ui::botijo::face("bot-form-face", &name, Mood::Idle, HERO))
-    }
-
     pub(super) fn agent_field(&self, cx: &mut Context<Self>) -> Div {
         let body = match &self.listing {
             Listing::Reading => ui::loading(READING).into_any_element(),
@@ -132,7 +123,7 @@ impl BotForm {
                 .text_size(px(12.))
                 .cursor_pointer()
                 .hover(|s| s.bg(colours::hover()))
-                .child(ui::botijo::face(("bot-form-idea-face", at), name, Mood::Idle, IDEA_FACE))
+                .child(ui::botijo::face(("bot-form-idea-face", at), name, look_at(name), Mood::Idle, IDEA_FACE))
                 .child(name)
                 .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| this.take_idea(name, about, cx)))
         });

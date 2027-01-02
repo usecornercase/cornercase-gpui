@@ -166,6 +166,7 @@ impl Root {
         let face = ui::botijo::face(
             SharedString::from(format!("sidebar-bot-face-{}", bot.key().tag())),
             &bot.id,
+            bot.look_in_use(),
             bot.mood(Doing { routine, failed, down }),
             FACE,
         );

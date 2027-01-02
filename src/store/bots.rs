@@ -69,6 +69,10 @@ impl Store {
         bots::row(self.releases().lacks(Feature::BotChatApps), &bots::platforms(self.app.as_ref()), Os::CURRENT)
     }
 
+    pub(crate) fn bot_look_row(&self) -> bots::LookRow {
+        bots::look_row(self.releases().lacks(Feature::BotLook), Os::CURRENT)
+    }
+
     pub(crate) fn bot_reach(&self, key: &BotKey) -> Option<bots::Reach> {
         let bot = self.bot(key).filter(|bot| bot.home == Home::Here)?;
         bots::reach(&bot.chat_apps, &bots::platforms(self.app.as_ref()))
