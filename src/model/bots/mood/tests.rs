@@ -6,47 +6,69 @@ fn bot(value: Value) -> Bot {
     serde_json::from_value(value).expect("a bot")
 }
 
+fn idle() -> Bot {
+    bot(json!({"id": "prs", "state": "idle"}))
+}
+
 #[test]
 fn a_bot_with_nothing_going_on_is_idle() {
-    assert_eq!(bot(json!({"id": "prs", "state": "idle"})).mood((false, false)), Mood::Idle);
+    assert_eq!(idle().mood(Doing::default()), Mood::Idle);
 }
 
 #[test]
 fn a_bot_answering_you_is_thinking() {
-    assert_eq!(bot(json!({"id": "prs", "state": "thinking"})).mood((false, false)), Mood::Thinking);
+    assert_eq!(bot(json!({"id": "prs", "state": "thinking"})).mood(Doing::default()), Mood::Thinking);
 }
 
 #[test]
 fn a_bot_running_a_routine_is_working() {
-    assert_eq!(bot(json!({"id": "prs", "state": "idle"})).mood((true, false)), Mood::Working);
+    assert_eq!(idle().mood(Doing { routine: true, ..Doing::default() }), Mood::Working);
 }
 
 #[test]
 fn a_bot_asking_for_a_secret_is_waiting_for_you() {
     let asks = json!([{"id": 3, "names": ["token"], "about": "to read", "replace": false, "missing": ["token"]}]);
-    assert_eq!(bot(json!({"id": "prs", "state": "idle", "asks": asks})).mood((false, false)), Mood::Waiting);
+    assert_eq!(bot(json!({"id": "prs", "state": "idle", "asks": asks})).mood(Doing::default()), Mood::Waiting);
 }
 
 #[test]
-fn a_bot_whose_last_line_failed_shows_the_error() {
-    let last = json!({"kind": "error", "text": "Not logged in", "at": 1});
-    assert_eq!(bot(json!({"id": "prs", "state": "idle", "last": last})).mood((false, false)), Mood::Error);
+fn a_bot_whose_turn_failed_shows_the_error() {
+    assert_eq!(idle().mood(Doing { failed: true, ..Doing::default() }), Mood::Error);
 }
 
 #[test]
 fn an_answer_you_have_not_read_is_a_success() {
     let last = json!({"kind": "bot", "text": "Done", "at": 1});
     let unread = bot(json!({"id": "prs", "state": "idle", "last": last, "unread": 1}));
-    assert_eq!(unread.mood((false, false)), Mood::Success);
+    assert_eq!(unread.mood(Doing::default()), Mood::Success);
 }
 
 #[test]
 fn an_answer_already_read_leaves_the_bot_idle() {
     let last = json!({"kind": "bot", "text": "Done", "at": 1});
-    assert_eq!(bot(json!({"id": "prs", "state": "idle", "last": last})).mood((false, false)), Mood::Idle);
+    assert_eq!(bot(json!({"id": "prs", "state": "idle", "last": last})).mood(Doing::default()), Mood::Idle);
 }
 
 #[test]
 fn a_bot_on_a_machine_that_is_down_is_offline_whatever_it_was_doing() {
-    assert_eq!(bot(json!({"id": "prs", "state": "thinking"})).mood((true, true)), Mood::Offline);
+    let thinking = bot(json!({"id": "prs", "state": "thinking"}));
+    assert_eq!(thinking.mood(Doing { routine: true, failed: true, down: true }), Mood::Offline);
+}
+
+#[test]
+fn an_error_line_marks_the_bot_failed_until_it_answers_again() {
+    let mut bots = Bots::default();
+    assert!(bots.turn_heard("prs", &Kind::Error));
+    assert!(bots.failed("prs"));
+    assert!(!bots.turn_heard("prs", &Kind::Step));
+    assert!(bots.turn_heard("prs", &Kind::Bot));
+    assert!(!bots.failed("prs"));
+}
+
+#[test]
+fn a_new_message_from_you_clears_the_failure() {
+    let mut bots = Bots::default();
+    bots.turn_heard("prs", &Kind::Error);
+    bots.turn_heard("prs", &Kind::You);
+    assert!(!bots.failed("prs"));
 }

@@ -252,6 +252,9 @@ impl Store {
     }
 
     fn line_heard(&mut self, home: &Home, bot: &str, line: bots::Line, cx: &mut Context<Self>) {
+        if self.bots_at_mut(home).is_some_and(|bots| bots.turn_heard(bot, &line.kind)) {
+            cx.notify();
+        }
         match self.bots_at_mut(home).and_then(|bots| bots.heard(bot, line)) {
             Some(bots::Added::Yes) => cx.notify(),
             Some(bots::Added::Gap(last)) => self.read_chat(Some(last), cx),

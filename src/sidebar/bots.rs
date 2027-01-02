@@ -12,7 +12,7 @@ use crate::cli;
 use crate::dialogs;
 use crate::keymap::{Command, with_keys};
 use crate::model::MachineSeen;
-use crate::model::bots::{ASKS_FOR_A_SECRET, Bot, BotKey, Home, Lobby, Making, Offer, Says, says};
+use crate::model::bots::{ASKS_FOR_A_SECRET, Bot, BotKey, Doing, Home, Lobby, Making, Offer, Says, says};
 use crate::panels::bot_chat::{list_time, row_detail};
 use crate::panels::queue;
 use crate::theme::{colours, radius};
@@ -160,11 +160,13 @@ impl Root {
     }
 
     fn bot_face(&self, bot: &Bot, (busy, down): (bool, bool), cx: &Context<Self>) -> Div {
-        let routine = self.store.read(cx).bots_at(&bot.home).is_some_and(|bots| bots.runs.answering(&bot.id));
+        let bots = self.store.read(cx).bots_at(&bot.home);
+        let routine = bots.is_some_and(|bots| bots.runs.answering(&bot.id));
+        let failed = bots.is_some_and(|bots| bots.failed(&bot.id));
         let face = ui::botijo::face(
             SharedString::from(format!("sidebar-bot-face-{}", bot.key().tag())),
             &bot.id,
-            bot.mood((routine, down)),
+            bot.mood(Doing { routine, failed, down }),
             FACE,
         );
         let mark = if busy {
