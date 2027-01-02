@@ -17,7 +17,6 @@ pub(crate) use self::card::{
     card_rows, controls, folder_parts, folder_shown, routine_rows, secrets_words, started_rows, started_rows_there,
 };
 pub(crate) use self::chat_apps::{AWAY, CHOICES, Reach, Row, UNPAIRED, note, platforms, reach, reach_tip, row, sent};
-pub(crate) use self::faces::{Faces, face_of_name};
 pub(crate) use self::follow::{AgentRef, FollowRow, by, failed, follow_note, follow_row, follow_sent, showable, words};
 pub(crate) use self::form::{
     AgentInfo, CORNERCASE, Editing, FULL, NotSent, Save, Typed, about_note, agents_of, chosen_at_open, id_of,
@@ -29,7 +28,8 @@ pub(crate) use self::manage::{
     Arrival, Closes, Creating, Making, Managing, MenuAsk, create_failed, making, remove_failed, rename_failed,
     save_failed,
 };
-pub(crate) use self::preview::{FACE_COLOURS, Last, Says, face_colour, says};
+pub(crate) use self::mood::{Doing, Mood, look_at};
+pub(crate) use self::preview::{Last, Says, says};
 pub(crate) use self::runs::{Aimed, Anchor, Runs, aim};
 pub(crate) use self::secrets::{
     Listed, NAME_HINT, NEW_SECRET, REMOVE_SECRET, SAVED_AT_ONCE, SECRET_VALUE, Secret, SecretEnter, SecretsSection,
@@ -46,12 +46,12 @@ pub(crate) use self::told::{Answer, Answers, Told, answer_of, gone, outline_text
 mod asks;
 mod card;
 mod chat_apps;
-mod faces;
 mod follow;
 mod form;
 mod home;
 mod lobby;
 mod manage;
+mod mood;
 mod preview;
 mod runs;
 mod secrets;
@@ -467,8 +467,8 @@ pub(crate) struct Bots {
     pub queue_of: Option<String>,
     pub queue: Vec<Entry>,
     pub home: Home,
-    pub faces: Faces,
     stopping: HashSet<String>,
+    failed: HashSet<String>,
     again: HashSet<u64>,
     revision: u64,
     asked: u64,

@@ -3,7 +3,6 @@ use serde_json::Value;
 
 const PREVIEW_MAX: usize = 120;
 const LEADS: [&str; 6] = ["> ", "- ", "* ", "+ ", "[ ] ", "[x] "];
-pub(crate) const FACE_COLOURS: [u8; 12] = [1, 2, 3, 4, 5, 6, 9, 10, 11, 12, 13, 14];
 
 #[derive(Debug, Clone, Default, PartialEq, Eq, Deserialize)]
 #[serde(default)]
@@ -77,12 +76,6 @@ fn cut(line: &str) -> String {
         Some((at, _)) => format!("{}…", line[..at].trim_end()),
         None => line.to_string(),
     }
-}
-
-pub(crate) fn face_colour(id: &str) -> u8 {
-    let sum = id.bytes().fold(5381_u32, |hash, byte| hash.wrapping_mul(33) ^ u32::from(byte));
-    let at = usize::try_from(sum).unwrap_or_default() % FACE_COLOURS.len();
-    FACE_COLOURS.get(at).copied().unwrap_or(4)
 }
 
 #[cfg(test)]

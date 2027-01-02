@@ -2,6 +2,10 @@
 
 Every pull request that changes the app adds a section here for its new version. The section becomes the notes of the GitHub Release and shows up in the window's update dialog, so write it for users.
 
+## 0.1.158
+
+- **Bots get living faces.** Each bot is drawn as a botijo made from its name, the same face cornercase's other windows show. It thinks while the bot answers, works while a routine runs, waits when the bot asks you for something, and shows when an answer arrived or a turn failed. It only moves when its state changes or under the pointer. The face colour picker in the bot form is gone, since a bot's face is now the same everywhere.
+
 ## 0.1.157
 
 - **Give agents names and colours.** Use ⋯ on an agent here or on another machine to rename its row or choose a background colour in this window. Clear either choice from the same menu.
