@@ -134,6 +134,7 @@ fn each_field_set_is_sent_as_an_option() {
         about: "line one\nline two".into(),
         chat_apps: None,
         follow: None,
+        look: None,
     };
     let args = new_args(by(&list, "claude"), &all).expect("sent");
     let want = [
@@ -404,6 +405,7 @@ fn an_edit_never_sends_the_agent_or_what_the_bot_is_for() {
         about: "x".into(),
         chat_apps: None,
         follow: None,
+        look: None,
     };
     let args = editing.args(&claude(), &now).expect("changes");
     assert!(args.iter().all(|word| !word.starts_with("--agent") && !word.starts_with("--about")), "{args:?}");
@@ -645,4 +647,47 @@ fn every_agent_a_bot_leaves_no_line() {
 fn an_agent_with_no_reason_cannot_be_a_bot() {
     let list = vec![AgentInfo { agent: "x".into(), bot: false, ..AgentInfo::default() }];
     assert_eq!(unavailable_line(&list).as_deref(), Some("Cannot be a bot: x"));
+}
+
+#[test]
+fn a_new_bot_sends_its_chosen_look_after_the_chat_apps() {
+    let list = agents();
+    let t = Typed { chat_apps: Some("away".into()), look: Some("ghost".into()), ..typed("PRs") };
+    let args = new_args(by(&list, "claude"), &t).expect("sent");
+    let want = [
+        "bot",
+        "new",
+        "--json",
+        "--agent=claude",
+        "--access=cornercase",
+        "--chat-apps=away",
+        "--look=ghost",
+        "--",
+        "PRs",
+    ];
+    assert_eq!(args, strs(&want));
+}
+
+#[test]
+fn a_new_bot_with_the_default_look_sends_none() {
+    let list = agents();
+    let args = new_args(by(&list, "claude"), &typed("PRs")).expect("sent");
+    assert!(args.iter().all(|word| !word.starts_with("--look")), "{args:?}");
+}
+
+#[test]
+fn an_edited_bot_opens_with_the_look_cornercase_reports() {
+    let bot = Bot { look: "cobalt".into(), ..bare_bot() };
+    assert_eq!(Editing::of(&bot).before.look.as_deref(), Some("cobalt"));
+    assert_eq!(Editing::of(&bare_bot()).before.look, None);
+}
+
+#[test]
+fn a_look_is_sent_only_when_it_changed() {
+    let (editing, mut now) = edit_of(&Bot { look: "heart".into(), ..bare_bot() });
+    assert_eq!(editing.args(&claude(), &now), None);
+    now.look = Some("default".into());
+    assert_eq!(editing.args(&claude(), &now), Some(strs(&["bot", "edit", "prs", "--json", "--look=default"])));
+    now.look = None;
+    assert_eq!(editing.args(&claude(), &now), None);
 }

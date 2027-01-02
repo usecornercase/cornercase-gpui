@@ -4,6 +4,7 @@ use gpui::{
     prelude::FluentBuilder as _, px,
 };
 
+use self::botijos::LookPicker;
 use self::chat_apps::ChatRow;
 use self::follow::FollowBox;
 use self::more::More;
@@ -19,6 +20,7 @@ use crate::theme::colours;
 use crate::ui::account_picker::AccountPickers;
 use crate::ui::{self, TextField, TextFieldEvent, Tone};
 
+mod botijos;
 mod chat_apps;
 mod follow;
 mod look;
@@ -75,6 +77,7 @@ pub(crate) struct BotForm {
     follow: FollowBox,
     secrets: SecretsRow,
     more: More,
+    look: LookPicker,
 }
 
 fn field(
@@ -154,6 +157,7 @@ impl BotForm {
             follow: FollowBox::new(&mode, cx),
             secrets: SecretsRow::new(cx),
             more: More::new(&mode, cx),
+            look: LookPicker::new(&mode, cx),
             mode,
         };
         form.read_agents(cx);
@@ -284,6 +288,7 @@ impl BotForm {
             about: self.about.read(cx).text(),
             chat_apps: self.chat_sent(cx),
             follow: self.follow_sent(cx),
+            look: self.look_sent(cx),
         }
     }
 
@@ -355,7 +360,7 @@ impl BotForm {
     }
 
     fn fields(&self, window: &Window, cx: &mut Context<Self>) -> Div {
-        let column = div().w(px(INSIDE)).flex().flex_col().gap(px(14.)).child(self.hero(cx));
+        let column = div().w(px(INSIDE)).flex().flex_col().gap(px(14.)).child(self.hero(cx)).child(self.look_field(cx));
         let column = column.child(self.name_field(window, cx));
         let column = column.when(self.editing().is_none(), |d| d.child(self.about_field(window, cx)));
         let column = column.child(self.agent_field(cx));
@@ -413,6 +418,7 @@ impl Render for BotForm {
         let height = body_height(f32::from(window.viewport_size().height));
         self.chat_reveal(window);
         self.follow_reveal(window);
+        self.look_reveal(window);
         self.secrets_keys(window);
         let body = self.fields(window, cx);
         let scrolled = fitted("bot-form", window, body).min_h_0().track_scroll(&self.scroller);

@@ -1,9 +1,9 @@
 use botijo_gpui::{Animate, Botijo, Color, Eyes, Finish, Options, Shape, State, botijo};
 use gpui::{Div, ElementId, ParentElement as _, Styled as _, div, px};
 
-use crate::model::bots::{Mood, look_at};
+use crate::model::bots::{self, Mood, look_at};
 
-const LOOKS: [(Shape, Color, Eyes, Finish); 11] = [
+const LOOKS: [(Shape, Color, Eyes, Finish); bots::LOOKS.len()] = [
     (Shape::Star, Color::Lilac, Eyes::Oval, Finish::Line),
     (Shape::Circle, Color::Honey, Eyes::Pill, Finish::Gloss),
     (Shape::Ghost, Color::Sky, Eyes::Pill, Finish::Glass),
@@ -29,8 +29,8 @@ fn state(mood: Mood) -> State {
     }
 }
 
-pub(crate) fn face(id: impl Into<ElementId>, name: &str, mood: Mood, size: f32) -> Botijo {
-    let (shape, color, eyes, finish) = LOOKS[look_at(name, LOOKS.len())];
+pub(crate) fn face(id: impl Into<ElementId>, name: &str, look: usize, mood: Mood, size: f32) -> Botijo {
+    let (shape, color, eyes, finish) = LOOKS[look % LOOKS.len()];
     let options = Options::new(name).shape(shape).color(color).eyes(eyes).finish(finish);
     let options = options.state(state(mood)).size(f64::from(size)).animate(Animate::Hover);
     botijo(id, options)
@@ -39,7 +39,7 @@ pub(crate) fn face(id: impl Into<ElementId>, name: &str, mood: Mood, size: f32) 
 pub(crate) fn crowd(id: &'static str, names: &[&str], size: f32) -> Div {
     let overlap = (size * 0.28).round();
     let faces = names.iter().enumerate().map(|(at, name)| {
-        let face = face((id, at), name, Mood::Idle, size);
+        let face = face((id, at), name, look_at(name), Mood::Idle, size);
         if at == 0 { face } else { face.ml(px(-overlap)) }
     });
     div().flex().items_end().children(faces)

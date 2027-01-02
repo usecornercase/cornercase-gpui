@@ -24,11 +24,12 @@ pub(crate) use self::form::{
 };
 pub(crate) use self::home::{BotKey, Home, event_of, giving_at, label, releases_at};
 pub(crate) use self::lobby::{IDEAS, Lobby, lobby_of};
+pub(crate) use self::look::{LOOKS, LookRow, Pick, known_look, look_at, look_row};
 pub(crate) use self::manage::{
     Arrival, Closes, Creating, Making, Managing, MenuAsk, create_failed, making, remove_failed, rename_failed,
     save_failed,
 };
-pub(crate) use self::mood::{Doing, Mood, look_at};
+pub(crate) use self::mood::{Doing, Mood};
 pub(crate) use self::preview::{Last, Says, says};
 pub(crate) use self::runs::{Aimed, Anchor, Runs, aim};
 pub(crate) use self::secrets::{
@@ -50,6 +51,7 @@ mod follow;
 mod form;
 mod home;
 mod lobby;
+mod look;
 mod manage;
 mod mood;
 mod preview;
@@ -90,6 +92,8 @@ pub(crate) struct Bot {
     pub next: Option<i64>,
     #[serde(deserialize_with = "flag_or_none")]
     pub follow: Option<bool>,
+    #[serde(deserialize_with = "text_or_empty")]
+    pub look: String,
     #[serde(skip)]
     pub home: Home,
     #[serde(deserialize_with = "time_or_none")]
@@ -149,6 +153,7 @@ impl Bot {
             && self.secrets == other.secrets
             && self.secrets_unreadable == other.secrets_unreadable
             && self.next == other.next
+            && self.look == other.look
             && self.last == other.last
     }
 

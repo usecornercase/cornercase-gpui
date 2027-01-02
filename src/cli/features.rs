@@ -22,6 +22,7 @@ pub(crate) enum Feature {
     PersonaCatalogue,
     SectionFolds,
     StartFolded,
+    BotLook,
 }
 
 impl Feature {
@@ -45,6 +46,7 @@ impl Feature {
             Self::PersonaCatalogue => Version::new(0, 13, 118),
             Self::SectionFolds => Version::new(0, 14, 1),
             Self::StartFolded => Version::new(0, 14, 14),
+            Self::BotLook => Version::new(0, 14, 42),
         }
     }
 

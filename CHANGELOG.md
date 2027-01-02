@@ -2,6 +2,10 @@
 
 Every pull request that changes the app adds a section here for its new version. The section becomes the notes of the GitHub Release and shows up in the window's update dialog, so write it for users.
 
+## 0.1.159
+
+- **Choose your bot's face.** The bot form has a Look row under the face: scroll it sideways and pick one of eleven botijos, or `default` for the one its name gives. The face you pick shows in every cornercase window. It needs cornercase 0.14.42 or newer.
+
 ## 0.1.158
 
 - **Bots get living faces.** Each bot is drawn as a botijo made from its name, the same face cornercase's other windows show. It thinks while the bot answers, works while a routine runs, waits when the bot asks you for something, and shows when an answer arrived or a turn failed. It only moves when its state changes or under the pointer. The face colour picker in the bot form is gone, since a bot's face is now the same everywhere.

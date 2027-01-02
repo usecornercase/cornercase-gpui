@@ -5,7 +5,7 @@ use gpui::{
 
 use crate::dialogs;
 use crate::keymap::{Command, keys_of};
-use crate::model::bots::{IDEAS, Mood};
+use crate::model::bots::{IDEAS, Mood, look_at};
 use crate::platform::Os;
 use crate::store::Store;
 use crate::theme::{colours, radius};
@@ -93,6 +93,7 @@ fn idea(at: usize, name: &'static str, about: &'static str) -> impl IntoElement 
         .child(div().absolute().left(px(12.)).top(px(12.)).child(ui::botijo::face(
             ("bots-lobby-idea-face", at),
             name,
+            look_at(name),
             Mood::Idle,
             IDEA_FACE,
         )))

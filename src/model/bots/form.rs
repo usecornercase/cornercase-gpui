@@ -5,7 +5,7 @@ use serde::Deserialize;
 use serde_json::Value;
 
 use super::chat_apps::known;
-use super::{Bot, set, text_or_empty};
+use super::{Bot, known_look, set, text_or_empty};
 use crate::cli::{Has, flag};
 
 pub(crate) const CORNERCASE: &str = "cornercase";
@@ -123,6 +123,7 @@ pub(crate) struct Typed {
     pub about: String,
     pub chat_apps: Option<String>,
     pub follow: Option<bool>,
+    pub look: Option<String>,
 }
 
 fn on_or_off(on: bool) -> &'static str {
@@ -165,6 +166,9 @@ pub(crate) fn new_args(agent: &AgentInfo, typed: &Typed) -> Result<Vec<String>, 
     if let Some(chat) = typed.chat_apps.as_deref() {
         args.push(flag("chat-apps", chat));
     }
+    if let Some(look) = typed.look.as_deref() {
+        args.push(flag("look", look));
+    }
     if !typed.about.trim().is_empty() {
         args.push(flag("about", &typed.about));
     }
@@ -202,6 +206,7 @@ impl Editing {
             about: String::new(),
             chat_apps: known(&bot.chat_apps),
             follow: bot.follow,
+            look: known_look(&bot.look),
         };
         Self { id: bot.id.clone(), agent: bot.agent.clone(), before }
     }
@@ -233,6 +238,9 @@ impl Editing {
         }
         if let Some(chat) = now.chat_apps.as_deref().filter(|c| Some(*c) != before.chat_apps.as_deref()) {
             changes.push(flag("chat-apps", chat));
+        }
+        if let Some(look) = now.look.as_deref().filter(|l| Some(*l) != before.look.as_deref()) {
+            changes.push(flag("look", look));
         }
         (!changes.is_empty()).then(|| [edit_head(&self.id), changes].concat())
     }

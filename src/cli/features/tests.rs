@@ -44,6 +44,13 @@ fn a_server_has_section_folds_from_0_14_1() {
 }
 
 #[test]
+fn a_server_has_bot_looks_from_0_14_42() {
+    let on = |patch| Feature::BotLook.on(Some(Version::new(0, 14, patch)));
+    assert_eq!(on(41), Has::No(Some(Version::new(0, 14, 41))));
+    assert_eq!(on(42), Has::Yes);
+}
+
+#[test]
 fn a_server_whose_release_cannot_be_read_does_not_have_a_feature() {
     assert_eq!(Feature::MachineTunnels.on(None), Has::No(None));
 }
